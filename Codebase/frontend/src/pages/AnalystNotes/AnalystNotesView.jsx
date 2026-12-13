@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Download, Save, AlertTriangle } from "lucide-react";
-import { api } from "../api/client";
+import { noteService } from "../../services/filingLensService";
+import styles from "./AnalystNotesView.module.css";
 
 export default function AnalystNotesView({ initialNote }) {
   const [notes, setNotes] = useState([]);
@@ -9,13 +10,16 @@ export default function AnalystNotesView({ initialNote }) {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    api.listNotes().then((list) => {
-      setNotes(list);
-      if (!activeNote && list.length > 0) {
-        setActiveNote(list[0]);
-        setMarkdown(list[0].content_markdown);
-      }
-    }).catch(() => {});
+    noteService
+      .listNotes()
+      .then((list) => {
+        setNotes(list);
+        if (!activeNote && list.length > 0) {
+          setActiveNote(list[0]);
+          setMarkdown(list[0].content_markdown);
+        }
+      })
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -29,7 +33,7 @@ export default function AnalystNotesView({ initialNote }) {
     if (!activeNote) return;
     setSaving(true);
     try {
-      const updated = await api.updateNote(activeNote.id, {
+      const updated = await noteService.updateNote(activeNote.id, {
         title: activeNote.title,
         content_markdown: markdown,
       });
@@ -52,44 +56,48 @@ export default function AnalystNotesView({ initialNote }) {
   }
 
   return (
-    <div className="p-6 max-w-6xl mx-auto w-full space-y-6">
-      <div className="flex items-center justify-between">
+    <div className={styles.page}>
+      <div className={styles.headerRow}>
         <div>
-          <h2 className="text-xl font-semibold text-[#0F172A]">Analyst Notes</h2>
-          <p className="text-sm text-[#475569]">
+          <h2 className={styles.title}>Analyst Notes</h2>
+          <p className={styles.subtitle}>
             Edit and export Markdown notes citing retrieved chunks. Not investment advice.
           </p>
         </div>
         {activeNote && (
-          <div className="flex items-center gap-2">
+          <div className={styles.btnGroup}>
             <button
               type="button"
               onClick={handleSave}
               disabled={saving}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#E2E8F0] bg-white text-sm text-[#0F172A]"
+              className={styles.secondaryBtn}
             >
-              <Save className="w-4 h-4" />
+              <Save className={styles.iconSm} />
               {saving ? "Saving..." : "Save"}
             </button>
             <button
               type="button"
               onClick={handleExportMarkdown}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#0F766E] text-white text-sm font-medium"
+              className={styles.primaryBtn}
             >
-              <Download className="w-4 h-4" />
+              <Download className={styles.iconSm} />
               Export .md
             </button>
           </div>
         )}
       </div>
 
+      <div className={styles.aiBanner}>
+        AI-generated draft · Cross-verify all figures, citations, and mandatory follow-up checks against original filings before exporting · Not investment advice.
+      </div>
+
       {activeNote?.follow_up_checks?.length > 0 && (
-        <div className="p-4 rounded-xl bg-amber-50 border border-[#D97706]/30 space-y-1.5">
-          <div className="flex items-center gap-2 text-sm font-semibold text-[#D97706]">
-            <AlertTriangle className="w-4 h-4" />
+        <div className={styles.checksBanner}>
+          <div className={styles.checksHeader}>
+            <AlertTriangle className={styles.iconSm} />
             Mandatory Mismatch Follow-up Checks Included
           </div>
-          <ul className="list-disc pl-5 text-xs text-[#0F172A] space-y-1">
+          <ul className={styles.checksList}>
             {activeNote.follow_up_checks.map((chk, idx) => (
               <li key={idx}>{chk}</li>
             ))}
@@ -97,13 +105,11 @@ export default function AnalystNotesView({ initialNote }) {
         </div>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <div className="bg-[#FFFFFF] border border-[#E2E8F0] rounded-xl p-3 space-y-1">
-          <div className="text-xs font-semibold uppercase text-[#475569] px-2 py-1">
-            Saved Notes
-          </div>
+      <div className={styles.workspaceGrid}>
+        <div className={styles.listCard}>
+          <div className={styles.listHeading}>Saved Notes</div>
           {notes.length === 0 ? (
-            <p className="text-xs text-[#475569] p-2">
+            <p className={styles.emptyHint}>
               Run Claim Checker and click "Draft Analyst Note" to create one.
             </p>
           ) : (
@@ -115,10 +121,8 @@ export default function AnalystNotesView({ initialNote }) {
                   setActiveNote(n);
                   setMarkdown(n.content_markdown);
                 }}
-                className={`w-full text-left px-3 py-2 rounded-lg text-xs ${
-                  activeNote?.id === n.id
-                    ? "bg-[#0F766E] text-white"
-                    : "text-[#0F172A] hover:bg-[#F1F5F9]"
+                className={`${styles.noteItem} ${
+                  activeNote?.id === n.id ? styles.noteItemActive : ""
                 }`}
               >
                 {n.title}
@@ -127,16 +131,16 @@ export default function AnalystNotesView({ initialNote }) {
           )}
         </div>
 
-        <div className="md:col-span-3 bg-[#FFFFFF] border border-[#E2E8F0] rounded-xl p-4">
+        <div className={styles.editorCard}>
           {activeNote ? (
             <textarea
               value={markdown}
               onChange={(e) => setMarkdown(e.target.value)}
               rows={20}
-              className="w-full p-3 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] font-mono text-xs text-[#0F172A] focus:outline-none focus:border-[#0F766E]"
+              className={styles.editor}
             />
           ) : (
-            <div className="py-16 text-center text-sm text-[#475569]">
+            <div className={styles.emptyEditor}>
               Select or generate an analyst note to edit.
             </div>
           )}

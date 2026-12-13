@@ -1,16 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import App from "../App.jsx";
-import SourceInspector from "../components/SourceInspector.jsx";
+import SourceInspector from "../components/SourceInspector/SourceInspector.jsx";
+import FactsInspector from "../components/FactsInspector/FactsInspector.jsx";
+import { documentService } from "../services/filingLensService.js";
 
 describe("FilingLens Frontend", () => {
   beforeEach(() => {
-    global.fetch = vi.fn(() =>
-      Promise.resolve({
-        ok: true,
-        json: () => Promise.resolve([]),
-      })
-    );
+    vi.spyOn(documentService, "listDocuments").mockResolvedValue([]);
   });
 
   it("renders navigation sidebar and compliance notice", () => {
@@ -50,5 +47,44 @@ describe("FilingLens Frontend", () => {
     expect(screen.getByText("Page 211")).toBeInTheDocument();
     expect(screen.getByText(/Low OCR confidence flagged/i)).toBeInTheDocument();
     expect(screen.getByText(/Lease liabilities amounted to INR 420 crore/i)).toBeInTheDocument();
+  });
+
+  it("renders FactsInspector drawer and filters facts", () => {
+    render(
+      <FactsInspector
+        filename="Reliance_FY25.pdf"
+        loading={false}
+        facts={[
+          {
+            id: "1",
+            metric_name: "Revenue from operations",
+            normalized_metric: "revenue",
+            value: 10000,
+            basis: "consolidated",
+            unit: "INR crore",
+            page: 42,
+            section: "P&L",
+          },
+          {
+            id: "2",
+            metric_name: "Operating Profit",
+            normalized_metric: "operating_profit",
+            value: 2100,
+            basis: "consolidated",
+            unit: "INR crore",
+            page: 42,
+            section: "P&L",
+          },
+        ]}
+        onClose={() => {}}
+      />
+    );
+    expect(screen.getByText("Extracted Financial Facts")).toBeInTheDocument();
+    expect(screen.getByText("2")).toBeInTheDocument();
+    fireEvent.change(screen.getByPlaceholderText(/Search revenue, debt/i), {
+      target: { value: "operating" },
+    });
+    expect(screen.getByText("1")).toBeInTheDocument();
+    expect(screen.getByText("Operating Profit (EBIT)")).toBeInTheDocument();
   });
 });

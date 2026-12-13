@@ -1,7 +1,14 @@
-import React, { useState } from "react";
-import { Send, CheckCircle2, AlertTriangle, ShieldAlert } from "lucide-react";
-import { api } from "../api/client";
-import SourceInspector from "../components/SourceInspector";
+import React, { useEffect, useRef, useState } from "react";
+import { Send, CheckCircle2, AlertTriangle, ShieldAlert, Sparkles } from "lucide-react";
+import { chatService } from "../../services/filingLensService";
+import SourceInspector from "../../components/SourceInspector/SourceInspector";
+import styles from "./ChatbotView.module.css";
+
+const THINKING_STEPS = [
+  "Searching semantic vectors & full-text index...",
+  "Expanding parent sections & referenced footnotes...",
+  "Drafting grounded answer & verifying citations...",
+];
 
 export default function ChatbotView({ documents }) {
   const readyDocs = documents.filter((d) => d.status === "ready");
@@ -9,7 +16,24 @@ export default function ChatbotView({ documents }) {
   const [query, setQuery] = useState("");
   const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [thinkingIdx, setThinkingIdx] = useState(0);
   const [activeCitation, setActiveCitation] = useState(null);
+  const threadEndRef = useRef(null);
+
+  useEffect(() => {
+    if (!loading) {
+      setThinkingIdx(0);
+      return undefined;
+    }
+    const timer = setInterval(() => {
+      setThinkingIdx((prev) => (prev + 1) % THINKING_STEPS.length);
+    }, 1800);
+    return () => clearInterval(timer);
+  }, [loading]);
+
+  useEffect(() => {
+    threadEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages, loading]);
 
   function toggleDoc(id) {
     setSelectedIds((prev) =>
@@ -25,7 +49,7 @@ export default function ChatbotView({ documents }) {
     setQuery("");
     setLoading(true);
     try {
-      const resp = await api.askQuestion({
+      const resp = await chatService.askQuestion({
         query: userMsg.text,
         document_ids: selectedIds,
       });
@@ -50,21 +74,20 @@ export default function ChatbotView({ documents }) {
   }
 
   return (
-    <div className="flex-1 flex h-screen overflow-hidden">
-      <div className="flex-1 flex flex-col min-w-0">
-        {/* Document Scope Bar */}
-        <div className="px-6 py-3.5 bg-[#FFFFFF] border-b border-[#E2E8F0]">
-          <div className="flex items-center justify-between mb-2">
-            <h2 className="text-base font-semibold text-[#0F172A]">Financial Chatbot</h2>
-            <span className="text-xs text-[#475569]">
+    <div className={styles.container}>
+      <div className={styles.chatPane}>
+        <div className={styles.scopeBar}>
+          <div className={styles.scopeHeader}>
+            <h2 className={styles.heading}>Financial Chatbot</h2>
+            <span className={styles.scopeCount}>
               {selectedIds.length === 0
                 ? "Searching all ready documents"
                 : `${selectedIds.length} document(s) selected`}
             </span>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className={styles.docPills}>
             {readyDocs.length === 0 ? (
-              <span className="text-xs text-[#475569]">
+              <span className={styles.scopeCount}>
                 Upload and process a document first to start chatting.
               </span>
             ) : (
@@ -75,11 +98,7 @@ export default function ChatbotView({ documents }) {
                     key={doc.id}
                     type="button"
                     onClick={() => toggleDoc(doc.id)}
-                    className={`px-2.5 py-1 rounded-full text-xs border transition-colors ${
-                      selected
-                        ? "bg-[#0F766E] text-white border-[#0F766E]"
-                        : "bg-[#F1F5F9] text-[#475569] border-[#E2E8F0] hover:text-[#0F172A]"
-                    }`}
+                    className={`${styles.docPill} ${selected ? styles.docPillActive : ""}`}
                   >
                     {doc.filename}
                   </button>
@@ -89,14 +108,11 @@ export default function ChatbotView({ documents }) {
           </div>
         </div>
 
-        {/* Message Thread */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-4">
+        <div className={styles.thread}>
           {messages.length === 0 && (
-            <div className="max-w-xl mx-auto mt-12 p-6 rounded-xl bg-[#FFFFFF] border border-[#E2E8F0] text-center space-y-2">
-              <h3 className="text-base font-semibold text-[#0F172A]">
-                Ask verifiable questions about your filings
-              </h3>
-              <p className="text-sm text-[#475569]">
+            <div className={styles.emptyState}>
+              <h3 className={styles.emptyTitle}>Ask verifiable questions about your filings</h3>
+              <p className={styles.emptyDesc}>
                 Every sentence includes a faithfulness check and clickable citation pills that open the Source Inspector.
               </p>
             </div>
@@ -105,45 +121,39 @@ export default function ChatbotView({ documents }) {
           {messages.map((m, idx) => {
             if (m.role === "user") {
               return (
-                <div key={idx} className="flex justify-end">
-                  <div className="max-w-2xl px-4 py-2.5 rounded-xl bg-[#0F766E] text-white text-sm">
-                    {m.text}
-                  </div>
+                <div key={idx} className={styles.userRow}>
+                  <div className={styles.userBubble}>{m.text}</div>
                 </div>
               );
             }
 
             const p = m.payload;
             return (
-              <div key={idx} className="flex justify-start">
-                <div className="max-w-3xl w-full p-4 rounded-xl bg-[#FFFFFF] border border-[#E2E8F0] space-y-3">
+              <div key={idx} className={styles.botRow}>
+                <div className={styles.botCard}>
                   {p.status === "refused" && (
-                    <div className="flex items-start gap-2 text-sm text-[#DC2626]">
-                      <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
+                    <div className={styles.refusedNotice}>
+                      <ShieldAlert className={styles.iconSm} />
                       <span>{p.reason || "Request refused as out of scope."}</span>
                     </div>
                   )}
 
                   {p.status === "unsupported" && (
-                    <div className="flex items-start gap-2 text-sm text-[#D97706]">
-                      <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <div className={styles.unsupportedNotice}>
+                      <AlertTriangle className={styles.iconSm} />
                       <span>{p.reason || "Insufficient evidence in selected documents."}</span>
                     </div>
                   )}
 
                   {p.status === "answered" && (
-                    <div className="space-y-2.5">
+                    <div className={styles.sentences}>
                       {p.sentences.map((s, sIdx) => (
-                        <div key={sIdx} className="text-sm text-[#0F172A] leading-relaxed flex flex-wrap items-baseline gap-1.5">
+                        <div key={sIdx} className={styles.sentenceLine}>
                           <span
                             title={s.verified ? "Verified against source chunks" : "Unverified"}
-                            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-medium ${
-                              s.verified
-                                ? "bg-emerald-50 text-[#059669]"
-                                : "bg-amber-50 text-[#D97706]"
-                            }`}
+                            className={s.verified ? styles.verifiedBadge : styles.unverifiedBadge}
                           >
-                            <CheckCircle2 className="w-3 h-3" />
+                            <CheckCircle2 className={styles.icon2xs} />
                             {s.verified ? "Verified" : "Unverified"}
                           </span>
                           <span>{s.text}</span>
@@ -157,7 +167,7 @@ export default function ChatbotView({ documents }) {
                                 key={cid}
                                 type="button"
                                 onClick={() => cit && setActiveCitation({ id: cid, data: cit })}
-                                className="inline-flex items-center px-2 py-0.5 rounded-md bg-[#F1F5F9] border border-[#E2E8F0] text-xs font-medium text-[#0F766E] hover:bg-teal-50"
+                                className={styles.citationPill}
                               >
                                 [{label}]
                               </button>
@@ -168,33 +178,51 @@ export default function ChatbotView({ documents }) {
                     </div>
                   )}
 
-                  <div className="pt-2 border-t border-[#E2E8F0] text-[11px] text-[#475569]">
-                    {p.notice || "Not investment advice"}
+                  <div className={styles.noticeFooter}>
+                    AI-generated response · Always cross-verify with cited source chunks · {p.notice || "Not investment advice"}
                   </div>
                 </div>
               </div>
             );
           })}
+
+          {loading && (
+            <div className={styles.botRow}>
+              <div className={styles.thinkingCard} aria-live="polite">
+                <div className={styles.thinkingHeader}>
+                  <Sparkles className={styles.iconSm} />
+                  <span>Working on your query</span>
+                  <span className={styles.dots}>
+                    <span className={styles.dot} />
+                    <span className={styles.dot} />
+                    <span className={styles.dot} />
+                  </span>
+                </div>
+                <div className={styles.shimmerTrack}>
+                  <div className={styles.shimmerBar} />
+                </div>
+                <p className={styles.thinkingStep}>{THINKING_STEPS[thinkingIdx]}</p>
+              </div>
+            </div>
+          )}
+
+          <div ref={threadEndRef} />
         </div>
 
-        {/* Input Form */}
-        <form
-          onSubmit={handleSend}
-          className="p-4 bg-[#FFFFFF] border-t border-[#E2E8F0] flex items-center gap-3"
-        >
+        <form onSubmit={handleSend} className={styles.inputForm}>
           <input
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Ask about revenue, lease liabilities, accounting policies, or footnotes..."
-            className="flex-1 px-4 py-2.5 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] text-sm text-[#0F172A] focus:outline-none focus:border-[#0F766E]"
+            className={styles.queryInput}
           />
           <button
             type="submit"
             disabled={loading || !query.trim()}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#0F766E] text-white text-sm font-medium disabled:opacity-50"
+            className={styles.sendBtn}
           >
-            <Send className="w-4 h-4" />
+            <Send className={styles.iconSm} />
             {loading ? "Analyzing..." : "Ask"}
           </button>
         </form>

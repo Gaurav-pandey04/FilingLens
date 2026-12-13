@@ -1,6 +1,7 @@
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Callable
 
 from lxml import etree
 
@@ -142,9 +143,12 @@ def _extract_facts_from_markdown_table(
     return facts
 
 
-def parse_pdf_with_docling(file_path: Path) -> ParsedDocumentResult:
+def parse_pdf_with_docling(
+    file_path: Path,
+    on_page_progress: Callable[[int, int], None] | None = None,
+) -> ParsedDocumentResult:
     """Parse PDF with Docling preserving layout, tables, section hierarchy, and pages.
-    Includes OCR fallback and low-confidence OCR flagging.
+    Includes OCR fallback, low-confidence OCR flagging, and per-page progress callback.
     """
     from docling.datamodel.base_models import InputFormat
     from docling.datamodel.pipeline_options import PdfPipelineOptions
@@ -159,7 +163,12 @@ def parse_pdf_with_docling(file_path: Path) -> ParsedDocumentResult:
             InputFormat.PDF: PdfFormatOption(pipeline_options=pipeline_options),
         }
     )
-    conv_res = converter.convert(str(file_path))
+
+    def _docling_cb(progress) -> None:
+        if on_page_progress is not None and hasattr(progress, "completed_pages"):
+            on_page_progress(int(progress.completed_pages), int(progress.total_pages))
+
+    conv_res = converter.convert(str(file_path), progress_callback=_docling_cb)
     doc = conv_res.document
 
     blocks: list[ParsedBlock] = []

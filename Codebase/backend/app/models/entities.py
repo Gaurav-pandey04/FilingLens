@@ -33,11 +33,15 @@ class Document(Base):
     file_type: Mapped[str] = mapped_column(String(20), nullable=False)  # pdf | xbrl
     file_path: Mapped[str] = mapped_column(String(512), nullable=False)
     file_size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    file_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     is_public_filing: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
     status: Mapped[str] = mapped_column(
         String(32), default="queued", nullable=False
     )  # queued | parsing | chunking | embedding | ready | failed
+    progress_pct: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    progress_message: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    skipped_chunks: Mapped[list[dict]] = mapped_column(JSONB, default=list, nullable=False)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     ocr_low_confidence: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
@@ -73,6 +77,7 @@ class DocumentChunk(Base):
     )
     chunk_index: Mapped[int] = mapped_column(Integer, nullable=False)
     text: Mapped[str] = mapped_column(Text, nullable=False)
+    content_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
 
     section: Mapped[str | None] = mapped_column(String(255), nullable=True)
     note_no: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)

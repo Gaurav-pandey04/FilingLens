@@ -1,0 +1,47 @@
+import apiClient from "./apiClient";
+
+export const documentService = {
+  listDocuments: () => apiClient.get("/documents"),
+
+  getDocumentFacts: (id) => apiClient.get(`/documents/${id}/facts`),
+
+  uploadDocument: (
+    file,
+    { isPublicFiling = true, company = "", fiscalYear = "", basis = "consolidated" } = {}
+  ) => {
+    const formData = new FormData();
+    formData.append("file", file);
+    formData.append("is_public_filing", String(isPublicFiling));
+    if (company) formData.append("company", company);
+    if (fiscalYear) formData.append("fiscal_year", fiscalYear);
+    formData.append("basis", basis);
+    return apiClient.post("/documents", formData, {
+      headers: { "Content-Type": "multipart/form-data" },
+    });
+  },
+
+  deleteUpload: (id) => apiClient.delete(`/uploads/${id}`),
+
+  retryDocument: (id) => apiClient.post(`/documents/${id}/retry`),
+};
+
+export const chatService = {
+  askQuestion: (payload) => apiClient.post("/ask", payload),
+};
+
+export const claimService = {
+  startClaimAnalysis: (payload) => apiClient.post("/claims/analyse", payload),
+  resumeClaimAnalysis: (analysisId, payload) =>
+    apiClient.post(`/claims/${analysisId}/resume`, payload),
+  listClaimAnalyses: () => apiClient.get("/claims"),
+};
+
+export const calculatorService = {
+  calculateRatios: (payload) => apiClient.post("/calculate", payload),
+};
+
+export const noteService = {
+  createNote: (payload) => apiClient.post("/notes", payload),
+  listNotes: () => apiClient.get("/notes"),
+  updateNote: (id, payload) => apiClient.put(`/notes/${id}`, payload),
+};

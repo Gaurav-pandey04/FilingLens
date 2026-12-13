@@ -10,8 +10,12 @@ class DocumentResponse(BaseModel):
     filename: str
     file_type: str
     file_size_bytes: int
+    file_hash: str | None = None
     is_public_filing: bool
     status: str
+    progress_pct: int = 0
+    progress_message: str | None = None
+    skipped_chunks: list[dict[str, Any]] = Field(default_factory=list)
     error_message: str | None = None
     ocr_low_confidence: bool
     company: str | None = None

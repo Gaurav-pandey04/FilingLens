@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Calculator } from "lucide-react";
-import { api } from "../api/client";
+import { calculatorService } from "../../services/filingLensService";
+import styles from "./RatioCalculatorView.module.css";
 
 export default function RatioCalculatorView({ documents }) {
   const readyDocs = documents.filter((d) => d.status === "ready");
@@ -43,7 +44,7 @@ export default function RatioCalculatorView({ documents }) {
           };
         }
       }
-      const res = await api.calculateRatios({
+      const res = await calculatorService.calculateRatios({
         document_id: documentId || null,
         basis,
         currency,
@@ -59,20 +60,20 @@ export default function RatioCalculatorView({ documents }) {
   }
 
   return (
-    <div className="p-6 max-w-6xl mx-auto w-full space-y-6">
+    <div className={styles.page}>
       <div>
-        <h2 className="text-xl font-semibold text-[#0F172A]">Deterministic Ratio Calculator</h2>
-        <p className="text-sm text-[#475569]">
+        <h2 className={styles.title}>Deterministic Ratio Calculator</h2>
+        <p className={styles.subtitle}>
           Pure Python calculations from stored FinancialFacts or manual overrides with strict basis/currency checks.
         </p>
       </div>
 
-      <form onSubmit={handleCalculate} className="bg-[#FFFFFF] border border-[#E2E8F0] rounded-xl p-5 space-y-4">
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+      <form onSubmit={handleCalculate} className={styles.formCard}>
+        <div className={styles.topGrid}>
           <select
             value={documentId}
             onChange={(e) => setDocumentId(e.target.value)}
-            className="px-3 py-2 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] text-sm"
+            className={styles.select}
           >
             <option value="">Manual inputs only</option>
             {readyDocs.map((d) => (
@@ -85,7 +86,7 @@ export default function RatioCalculatorView({ documents }) {
           <select
             value={basis}
             onChange={(e) => setBasis(e.target.value)}
-            className="px-3 py-2 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] text-sm"
+            className={styles.select}
           >
             <option value="consolidated">Consolidated</option>
             <option value="standalone">Standalone</option>
@@ -96,13 +97,13 @@ export default function RatioCalculatorView({ documents }) {
             value={currency}
             onChange={(e) => setCurrency(e.target.value)}
             placeholder="Currency (INR)"
-            className="px-3 py-2 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] text-sm"
+            className={styles.input}
           />
 
           <select
             value={targetUnit}
             onChange={(e) => setTargetUnit(e.target.value)}
-            className="px-3 py-2 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] text-sm"
+            className={styles.select}
           >
             <option value="INR crore">INR crore</option>
             <option value="INR lakh">INR lakh</option>
@@ -111,12 +112,10 @@ export default function RatioCalculatorView({ documents }) {
           </select>
         </div>
 
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <div className={styles.overridesGrid}>
           {Object.keys(overrides).map((key) => (
             <div key={key}>
-              <label className="block text-[11px] font-medium text-[#475569] mb-1 capitalize">
-                {key.replaceAll("_", " ")}
-              </label>
+              <label className={styles.fieldLabel}>{key.replaceAll("_", " ")}</label>
               <input
                 type="number"
                 step="any"
@@ -125,46 +124,38 @@ export default function RatioCalculatorView({ documents }) {
                   setOverrides((prev) => ({ ...prev, [key]: e.target.value }))
                 }
                 placeholder="Optional override"
-                className="w-full px-2.5 py-1.5 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] text-sm"
+                className={styles.input}
               />
             </div>
           ))}
         </div>
 
-        <label className="inline-flex items-center gap-2 text-xs text-[#475569]">
+        <label className={styles.checkboxLabel}>
           <input
             type="checkbox"
             checked={includeLease}
             onChange={(e) => setIncludeLease(e.target.checked)}
-            className="accent-[#0F766E]"
+            className={styles.checkbox}
           />
           Total Debt includes lease liabilities
         </label>
 
-        <div>
-          <button
-            type="submit"
-            disabled={loading}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0F766E] text-white text-sm font-medium"
-          >
-            <Calculator className="w-4 h-4" />
-            {loading ? "Computing..." : "Compute Ratios"}
-          </button>
-        </div>
+        <button type="submit" disabled={loading} className={styles.submitBtn}>
+          <Calculator className={styles.iconSm} />
+          {loading ? "Computing..." : "Compute Ratios"}
+        </button>
 
-        {error && <p className="text-sm text-[#DC2626]">{error}</p>}
+        {error && <p className={styles.errorText}>{error}</p>}
       </form>
 
       {result && (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className={styles.resultsGrid}>
           {result.results.map((r) => (
-            <div key={r.ratio} className="bg-[#FFFFFF] border border-[#E2E8F0] rounded-xl p-4 space-y-1.5">
-              <div className="text-xs font-medium uppercase tracking-wider text-[#475569]">
-                {r.ratio.replaceAll("_", " ")}
-              </div>
-              <div className="text-2xl font-semibold text-[#0F172A]">{r.display}</div>
-              <div className="text-xs font-mono text-[#475569]">{r.formula}</div>
-              {r.note && <div className="text-xs text-[#D97706]">{r.note}</div>}
+            <div key={r.ratio} className={styles.resultCard}>
+              <div className={styles.ratioName}>{r.ratio.replaceAll("_", " ")}</div>
+              <div className={styles.ratioValue}>{r.display}</div>
+              <div className={styles.ratioFormula}>{r.formula}</div>
+              {r.note && <div className={styles.ratioNote}>{r.note}</div>}
             </div>
           ))}
         </div>

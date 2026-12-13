@@ -1,3 +1,4 @@
+import hashlib
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -49,6 +50,7 @@ async def upload_document(
 ):
     content = await file.read()
     file_type = validate_upload(file.filename or "", content)
+    file_hash = hashlib.sha256(content).hexdigest()
 
     settings.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     doc_id = uuid4()
@@ -62,8 +64,11 @@ async def upload_document(
         file_type=file_type,
         file_path=str(dest_path),
         file_size_bytes=len(content),
+        file_hash=file_hash,
         is_public_filing=is_public_filing,
         status="queued",
+        progress_pct=5,
+        progress_message="File validated and queued for ingestion.",
         company=company,
         fiscal_year=fiscal_year,
         basis=basis if basis in {"consolidated", "standalone"} else "consolidated",
@@ -87,6 +92,36 @@ async def get_document(document_id: UUID, db: AsyncSession = Depends(get_db)):
     doc = (await db.execute(select(Document).where(Document.id == document_id))).scalar_one_or_none()
     if not doc:
         raise HTTPException(status_code=404, detail="Document not found")
+    return doc
+
+
+@router.post("/documents/{document_id}/retry", response_model=DocumentResponse, status_code=status.HTTP_202_ACCEPTED)
+async def retry_document(
+    document_id: UUID,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+):
+    doc = (await db.execute(select(Document).where(Document.id == document_id))).scalar_one_or_none()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found")
+    if doc.status not in {"failed", "queued"}:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Document is currently '{doc.status}' and cannot be retried.",
+        )
+    if not Path(doc.file_path).exists():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Uploaded source file no longer exists on disk. Please re-upload.",
+        )
+
+    doc.status = "queued"
+    doc.error_message = None
+    doc.progress_message = "Retrying from last completed stage..."
+    await db.commit()
+    await db.refresh(doc)
+
+    background_tasks.add_task(run_document_ingestion, doc.id)
     return doc
 
 

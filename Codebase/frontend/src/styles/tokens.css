@@ -1,0 +1,29 @@
+:root {
+  /* 60% Primary Canvas */
+  --bg-canvas: #F8FAFC;
+  --bg-surface: #FFFFFF;
+
+  /* 30% Secondary Structure */
+  --bg-panel: #F1F5F9;
+  --border-color: #E2E8F0;
+  --ink-primary: #0F172A;
+  --ink-secondary: #475569;
+
+  /* 10% Accent */
+  --brand-emerald: #0F766E;
+  --verified-green: #059669;
+  --warning-amber: #D97706;
+  --danger-red: #DC2626;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background-color: var(--bg-canvas);
+  color: var(--ink-primary);
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}

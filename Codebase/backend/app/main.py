@@ -1,16 +1,37 @@
+import asyncio
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import select
 
 from app.api.routes import router
 from app.core.config import settings
-from app.core.database import init_db
+from app.core.database import AsyncSessionLocal, init_db
+from app.models.entities import Document
+from app.services.ingestion import run_document_ingestion
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     await init_db()
+    # Resume any documents whose background ingestion was interrupted by a server restart
+    async with AsyncSessionLocal() as db:
+        stuck_docs = (
+            await db.execute(
+                select(Document).where(
+                    Document.status.in_(["queued", "parsing", "chunking", "embedding"])
+                )
+            )
+        ).scalars().all()
+        for doc in stuck_docs:
+            if Path(doc.file_path).exists():
+                asyncio.create_task(run_document_ingestion(doc.id))
+            else:
+                doc.status = "failed"
+                doc.error_message = "Uploaded file missing after server restart."
+        await db.commit()
     yield
 
 

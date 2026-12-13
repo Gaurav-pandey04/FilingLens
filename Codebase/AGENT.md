@@ -7,7 +7,8 @@ This file defines the technical rules and guardrails for AI coding agents and co
 ## 1. Tech Stack Constraints
 
 - **Frontend:** React + Vite in **JavaScript only** (`.jsx` / `.js`). **Do not use TypeScript** (`.ts` / `.tsx`).
-- **Styling:** Tailwind CSS following the **Light Mode 60-30-10 Color Rule**:
+- **API Layer:** All backend HTTP requests must go through the Axios service layer in `frontend/src/services/` (`apiClient.js`, `filingLensService.js`). Never call `fetch` or `axios` directly inside `.jsx` components.
+- **Styling:** Pure **CSS Modules** (`*.module.css`) with CSS custom properties in `frontend/src/styles/tokens.css` (no Tailwind CSS) following the **Light Mode 60-30-10 Color Rule**:
   - **60% Primary Canvas:** `#F8FAFC` (app background), `#FFFFFF` (cards, chat surface).
   - **30% Secondary Structure:** `#F1F5F9` (sidebars/panels), `#E2E8F0` (borders), `#0F172A` / `#475569` (typography).
   - **10% Accent:** `#0F766E` (primary CTA/active), `#059669` (verified), `#D97706` (warning), `#DC2626` (mismatch/error).

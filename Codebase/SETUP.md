@@ -87,9 +87,14 @@ CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
 > **Important:** If you switch to an embedding model with a different vector size (e.g., `1536` for OpenAI `text-embedding-3-small`), update `EMBEDDING_DIM` in `.env` **before** `init_db()` creates `document_chunks`.
 
 ### 3.4 Start the Backend Server
+If conda `(base)` is active in your shell, deactivate it and clear zsh's command cache so `.venv` binaries are used:
 ```bash
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+conda deactivate 2>/dev/null || true
+hash -r
+.venv/bin/uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
+
+> **macOS Port Note:** If a local PostgreSQL service is already listening on port `5432`, map the Docker container to an unused port (e.g., `-p 15432:5432`) and update `DATABASE_URL` in `backend/.env` accordingly (`localhost:15432`).
 
 Verify the backend is healthy:
 ```bash

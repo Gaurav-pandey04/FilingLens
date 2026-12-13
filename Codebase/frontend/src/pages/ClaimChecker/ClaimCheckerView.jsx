@@ -1,12 +1,13 @@
 import React, { useState } from "react";
 import { ShieldCheck, Plus, Trash2, CheckCircle2, XCircle, HelpCircle } from "lucide-react";
-import { api } from "../api/client";
+import { claimService, noteService } from "../../services/filingLensService";
+import styles from "./ClaimCheckerView.module.css";
 
-const VERDICT_BADGE = {
-  "matches filing": "bg-emerald-50 text-[#059669] border-[#059669]/30",
-  "does not match": "bg-red-50 text-[#DC2626] border-[#DC2626]/30",
-  "cannot determine": "bg-amber-50 text-[#D97706] border-[#D97706]/30",
-};
+function getVerdictClass(verdict) {
+  if (verdict === "matches filing") return styles.verdictMatch;
+  if (verdict === "does not match") return styles.verdictMismatch;
+  return styles.verdictUnknown;
+}
 
 export default function ClaimCheckerView({ documents, onNoteCreated }) {
   const readyDocs = documents.filter((d) => d.status === "ready");
@@ -28,7 +29,7 @@ export default function ClaimCheckerView({ documents, onNoteCreated }) {
     setError("");
     setLoading(true);
     try {
-      const res = await api.startClaimAnalysis({
+      const res = await claimService.startClaimAnalysis({
         document_id: sourceDocId,
         reference_document_ids: refDocIds,
       });
@@ -46,7 +47,7 @@ export default function ClaimCheckerView({ documents, onNoteCreated }) {
     setError("");
     setLoading(true);
     try {
-      const res = await api.resumeClaimAnalysis(analysis.id, {
+      const res = await claimService.resumeClaimAnalysis(analysis.id, {
         action,
         claims: editableClaims,
       });
@@ -63,7 +64,7 @@ export default function ClaimCheckerView({ documents, onNoteCreated }) {
     setError("");
     setLoading(true);
     try {
-      const note = await api.createNote({ claim_analysis_id: analysis.id });
+      const note = await noteService.createNote({ claim_analysis_id: analysis.id });
       onNoteCreated(note);
     } catch (err) {
       setError(err.message);
@@ -93,25 +94,22 @@ export default function ClaimCheckerView({ documents, onNoteCreated }) {
   }
 
   return (
-    <div className="p-6 max-w-6xl mx-auto w-full space-y-6">
+    <div className={styles.page}>
       <div>
-        <h2 className="text-xl font-semibold text-[#0F172A]">LangGraph Claim Checker</h2>
-        <p className="text-sm text-[#475569]">
+        <h2 className={styles.title}>LangGraph Claim Checker</h2>
+        <p className={styles.subtitle}>
           Extract management claims from a press release or presentation, review/edit at the checkpoint, and verify against reported filings.
         </p>
       </div>
 
-      {/* Setup Card */}
-      <div className="bg-[#FFFFFF] border border-[#E2E8F0] rounded-xl p-5 space-y-4">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div className={styles.card}>
+        <div className={styles.setupGrid}>
           <div>
-            <label className="block text-xs font-medium text-[#475569] mb-1">
-              Source Press Release / Presentation
-            </label>
+            <label className={styles.fieldLabel}>Source Press Release / Presentation</label>
             <select
               value={sourceDocId}
               onChange={(e) => setSourceDocId(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] text-sm"
+              className={styles.select}
             >
               <option value="">Select a ready document...</option>
               {readyDocs.map((d) => (
@@ -123,20 +121,14 @@ export default function ClaimCheckerView({ documents, onNoteCreated }) {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-[#475569] mb-1">
-              Reference Filings to Verify Against
-            </label>
-            <div className="flex flex-wrap gap-2">
+            <label className={styles.fieldLabel}>Reference Filings to Verify Against</label>
+            <div className={styles.pills}>
               {readyDocs.map((d) => (
                 <button
                   key={d.id}
                   type="button"
                   onClick={() => toggleRef(d.id)}
-                  className={`px-2.5 py-1 rounded-full text-xs border ${
-                    refDocIds.includes(d.id)
-                      ? "bg-[#0F766E] text-white border-[#0F766E]"
-                      : "bg-[#F1F5F9] text-[#475569] border-[#E2E8F0]"
-                  }`}
+                  className={`${styles.pill} ${refDocIds.includes(d.id) ? styles.pillActive : ""}`}
                 >
                   {d.filename}
                 </button>
@@ -149,55 +141,48 @@ export default function ClaimCheckerView({ documents, onNoteCreated }) {
           type="button"
           onClick={handleStart}
           disabled={!sourceDocId || loading}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0F766E] text-white text-sm font-medium disabled:opacity-50"
+          className={styles.primaryBtn}
         >
-          <ShieldCheck className="w-4 h-4" />
+          <ShieldCheck className={styles.iconSm} />
           {loading ? "Running..." : "Extract Claims"}
         </button>
 
-        {error && <p className="text-sm text-[#DC2626]">{error}</p>}
+        {error && <p className={styles.errorText}>{error}</p>}
       </div>
 
-      {/* Checkpoint Review */}
       {analysis?.status === "awaiting_review" && (
-        <div className="bg-[#FFFFFF] border border-[#0F766E]/40 rounded-xl p-5 space-y-4">
-          <div className="flex items-center justify-between">
+        <div className={styles.checkpointCard}>
+          <div className={styles.headerBetween}>
             <div>
-              <h3 className="text-base font-semibold text-[#0F172A]">
-                Checkpoint: Review & Edit Extracted Claims
-              </h3>
-              <p className="text-xs text-[#475569]">
+              <h3 className={styles.sectionTitle}>Checkpoint: Review & Edit Extracted Claims</h3>
+              <p className={styles.helperText}>
                 Edit any metric, period, basis, or stated value before running verification.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={addClaimRow}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[#E2E8F0] text-xs font-medium hover:bg-[#F1F5F9]"
-            >
-              <Plus className="w-3.5 h-3.5" /> Add Claim
+            <button type="button" onClick={addClaimRow} className={styles.secondaryBtn}>
+              <Plus className={styles.iconXs} /> Add Claim
             </button>
           </div>
 
-          <div className="space-y-2">
+          <div className={styles.claimsList}>
             {editableClaims.map((c, idx) => (
-              <div key={idx} className="grid grid-cols-1 md:grid-cols-6 gap-2 items-center bg-[#F8FAFC] p-2.5 rounded-lg border border-[#E2E8F0]">
+              <div key={idx} className={styles.claimRow}>
                 <input
                   value={c.metric || ""}
                   onChange={(e) => updateClaim(idx, "metric", e.target.value)}
                   placeholder="Metric"
-                  className="px-2.5 py-1.5 rounded border border-[#E2E8F0] bg-white text-xs"
+                  className={styles.cellInput}
                 />
                 <input
                   value={c.period || ""}
                   onChange={(e) => updateClaim(idx, "period", e.target.value)}
                   placeholder="Period"
-                  className="px-2.5 py-1.5 rounded border border-[#E2E8F0] bg-white text-xs"
+                  className={styles.cellInput}
                 />
                 <select
                   value={c.basis || "consolidated"}
                   onChange={(e) => updateClaim(idx, "basis", e.target.value)}
-                  className="px-2.5 py-1.5 rounded border border-[#E2E8F0] bg-white text-xs"
+                  className={styles.cellInput}
                 >
                   <option value="consolidated">consolidated</option>
                   <option value="standalone">standalone</option>
@@ -206,33 +191,33 @@ export default function ClaimCheckerView({ documents, onNoteCreated }) {
                   value={c.stated_value || ""}
                   onChange={(e) => updateClaim(idx, "stated_value", e.target.value)}
                   placeholder="Stated Value"
-                  className="px-2.5 py-1.5 rounded border border-[#E2E8F0] bg-white text-xs"
+                  className={styles.cellInput}
                 />
                 <input
                   value={c.unit || ""}
                   onChange={(e) => updateClaim(idx, "unit", e.target.value)}
                   placeholder="Unit"
-                  className="px-2.5 py-1.5 rounded border border-[#E2E8F0] bg-white text-xs"
+                  className={styles.cellInput}
                 />
                 <button
                   type="button"
                   onClick={() =>
                     setEditableClaims((prev) => prev.filter((_, i) => i !== idx))
                   }
-                  className="p-1.5 text-[#DC2626] hover:bg-red-50 rounded justify-self-end"
+                  className={styles.removeBtn}
                 >
-                  <Trash2 className="w-4 h-4" />
+                  <Trash2 className={styles.iconSm} />
                 </button>
               </div>
             ))}
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className={styles.actionsRow}>
             <button
               type="button"
               onClick={() => handleResume("verify")}
               disabled={loading || editableClaims.length === 0}
-              className="px-4 py-2 rounded-lg bg-[#0F766E] text-white text-sm font-medium disabled:opacity-50"
+              className={styles.primaryBtn}
             >
               Approve & Verify Claims
             </button>
@@ -240,7 +225,7 @@ export default function ClaimCheckerView({ documents, onNoteCreated }) {
               type="button"
               onClick={() => handleResume("cancel")}
               disabled={loading}
-              className="px-4 py-2 rounded-lg border border-[#E2E8F0] text-sm text-[#475569] hover:bg-[#F1F5F9]"
+              className={styles.secondaryBtn}
             >
               Cancel Analysis
             </button>
@@ -248,51 +233,50 @@ export default function ClaimCheckerView({ documents, onNoteCreated }) {
         </div>
       )}
 
-      {/* Completed Verdicts */}
       {analysis?.status === "completed" && (
-        <div className="bg-[#FFFFFF] border border-[#E2E8F0] rounded-xl p-5 space-y-4">
-          <div className="flex items-center justify-between">
-            <h3 className="text-base font-semibold text-[#0F172A]">Verification Results</h3>
+        <div className={styles.card}>
+          <div className={styles.headerBetween}>
+            <h3 className={styles.sectionTitle}>Verification Results</h3>
             <button
               type="button"
               onClick={handleGenerateNote}
               disabled={loading}
-              className="px-4 py-2 rounded-lg bg-[#0F766E] text-white text-sm font-medium"
+              className={styles.primaryBtn}
             >
               Draft Analyst Note
             </button>
           </div>
 
-          <div className="space-y-3">
+          <div className={styles.claimsList}>
             {analysis.verified_claims.map((vc, idx) => (
-              <div key={idx} className="p-4 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <span className="font-medium text-sm text-[#0F172A]">
+              <div key={idx} className={styles.verdictCard}>
+                <div className={styles.headerBetween}>
+                  <span className={styles.verdictTitle}>
                     {vc.metric} ({vc.period} · {vc.basis}) — Stated: {vc.stated_value} {vc.unit}
                   </span>
-                  <span
-                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium border ${
-                      VERDICT_BADGE[vc.verdict] || VERDICT_BADGE["cannot determine"]
-                    }`}
-                  >
+                  <span className={`${styles.verdictBadge} ${getVerdictClass(vc.verdict)}`}>
                     {vc.verdict === "matches filing" ? (
-                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <CheckCircle2 className={styles.iconXs} />
                     ) : vc.verdict === "does not match" ? (
-                      <XCircle className="w-3.5 h-3.5" />
+                      <XCircle className={styles.iconXs} />
                     ) : (
-                      <HelpCircle className="w-3.5 h-3.5" />
+                      <HelpCircle className={styles.iconXs} />
                     )}
                     {vc.verdict}
                   </span>
                 </div>
-                <p className="text-xs text-[#475569]">{vc.explanation}</p>
+                <p className={styles.helperText}>{vc.explanation}</p>
                 {vc.reported_value && (
-                  <p className="text-xs text-[#0F172A]">
-                    Reported Value: <span className="font-medium">{vc.reported_value}</span>
+                  <p className={styles.verdictReported}>
+                    Reported Value: <strong>{vc.reported_value}</strong>
                   </p>
                 )}
               </div>
             ))}
+          </div>
+
+          <div className={styles.aiNotice}>
+            AI-generated claim comparison · Cross-verify verdicts and cited filing chunks against original reports · Not investment advice.
           </div>
         </div>
       )}

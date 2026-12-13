@@ -6,7 +6,7 @@ FilingLens separates document ingestion, hybrid vector + full-text retrieval, st
 
 ```mermaid
 flowchart LR
-    UI["React + Vite (JSX + Tailwind)"] -->|REST / JSON| API["FastAPI Backend"]
+    UI["React + Vite (JSX + CSS Modules + Axios)"] -->|REST / JSON| API["FastAPI Backend"]
     API --> Ingestion["Docling + XBRL + PII Masker + Semantic Chunker"]
     API --> RAG["Hybrid Retriever (pgvector + FTS RRF) + Grounded Verifier"]
     API --> Graph["LangGraph Claim Checker (HITL Checkpoint)"]
@@ -31,10 +31,11 @@ flowchart LR
    - Accepts PDF and XBRL files.
    - Validates file extension, magic bytes, file size, non-emptiness, and PDF readability/encryption before queuing.
 2. **Layout-Aware Extraction:**
-   - **Docling** parses PDFs into structured blocks with `page_from`, `page_to`, `section`, `note_no`, `parent_path`, and `is_table`.
+   - **Docling** parses PDFs into structured blocks with `page_from`, `page_to`, `section`, `note_no`, `parent_path`, and `is_table` inside `asyncio.to_thread(...)` so API endpoints stay responsive during large filings.
    - Scanned pages trigger OCR fallback and set `ocr_low_confidence` flags when confidence is low.
    - **XBRL Parser** extracts contexts (`consolidated` / `standalone`, period), units, and numeric facts.
    - Numerical line items are extracted into `FinancialFact` rows.
+   - **SHA-256 Deduplication:** Document `file_hash` reuses cached chunks/embeddings/facts for identical uploads; chunk `content_hash` reuses existing embedding vectors before calling NVIDIA NIM.
 3. **PII Masking (Pre-LLM / Pre-Embedding):**
    - Runs deterministically before any external LLM or embedding API call.
    - Masks Aadhaar, PAN, phone numbers, email addresses, and home addresses across all documents.
@@ -90,8 +91,8 @@ flowchart TD
 
 ## 4. Core Data Entities
 
-- `Document`: Upload metadata, ingestion status, OCR flags, company/fiscal metadata.
-- `DocumentChunk`: Chunk text, structural metadata, `pgvector` embedding, `tsvector` FTS index.
+- `Document`: Upload metadata, `file_hash`, ingestion status, `progress_pct`, `progress_message`, OCR flags, company/fiscal metadata.
+- `DocumentChunk`: Chunk text, `content_hash`, structural metadata, `pgvector` embedding, `tsvector` FTS index.
 - `FinancialFact`: Normalized numeric line items extracted from tables and XBRL.
 - `Answer`: Chatbot audit log (`model`, `prompt_version`, `tokens`, `cost`, `latency_ms`, `retrieved_chunks`, `response_json`).
 - `ClaimAnalysis`: LangGraph thread state, extracted claims, and verified verdicts.
