@@ -8,13 +8,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.database import get_db
-from app.models.entities import AnalystNote, Answer, ClaimAnalysis, Document, FinancialFact
+from app.models.entities import AnalystNote, Answer, ChatSession, ClaimAnalysis, Document, FinancialFact
 from app.schemas import (
     AnalystNoteResponse,
     AskRequest,
     AskResponse,
     CalculateRequest,
     CalculateResponse,
+    ChatSessionCreateRequest,
+    ChatSessionDetailResponse,
+    ChatSessionResponse,
+    ChatSessionUpdateRequest,
     ClaimAnalyseRequest,
     ClaimAnalysisResponse,
     ClaimResumeRequest,
@@ -164,15 +168,91 @@ async def delete_document_alias(upload_id: UUID, db: AsyncSession = Depends(get_
     return await _erase_upload(upload_id, db)
 
 
+@router.post("/chats", response_model=ChatSessionResponse, status_code=status.HTTP_201_CREATED)
+async def create_chat_session(req: ChatSessionCreateRequest, db: AsyncSession = Depends(get_db)):
+    docs = list(
+        (await db.execute(select(Document).where(Document.id.in_(req.document_ids)))).scalars().all()
+    )
+    if len(docs) != len(set(req.document_ids)):
+        raise HTTPException(status_code=404, detail="One or more selected documents were not found.")
+
+    session = ChatSession(
+        title="New Financial Chat",
+        document_ids=[str(d) for d in req.document_ids],
+    )
+    db.add(session)
+    await db.commit()
+    await db.refresh(session)
+    return session
+
+
+@router.get("/chats", response_model=list[ChatSessionResponse])
+async def list_chat_sessions(db: AsyncSession = Depends(get_db)):
+    rows = (
+        await db.execute(
+            select(ChatSession).order_by(ChatSession.is_pinned.desc(), ChatSession.updated_at.desc())
+        )
+    ).scalars().all()
+    return list(rows)
+
+
+@router.patch("/chats/{chat_id}", response_model=ChatSessionResponse)
+async def update_chat_session(
+    chat_id: UUID,
+    req: ChatSessionUpdateRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    session = (await db.execute(select(ChatSession).where(ChatSession.id == chat_id))).scalar_one_or_none()
+    if not session:
+        raise HTTPException(status_code=404, detail="Chat session not found")
+    if req.title is not None:
+        session.title = req.title.strip()
+    if req.is_pinned is not None:
+        session.is_pinned = req.is_pinned
+    await db.commit()
+    await db.refresh(session)
+    return session
+
+
+@router.get("/chats/{chat_id}", response_model=ChatSessionDetailResponse)
+async def get_chat_session(chat_id: UUID, db: AsyncSession = Depends(get_db)):
+    from sqlalchemy.orm import selectinload
+
+    session = (
+        await db.execute(
+            select(ChatSession)
+            .where(ChatSession.id == chat_id)
+            .options(selectinload(ChatSession.messages))
+        )
+    ).scalar_one_or_none()
+    if not session:
+        raise HTTPException(status_code=404, detail="Chat session not found")
+    return session
+
+
+@router.delete("/chats/{chat_id}")
+async def delete_chat_session(chat_id: UUID, db: AsyncSession = Depends(get_db)):
+    session = (await db.execute(select(ChatSession).where(ChatSession.id == chat_id))).scalar_one_or_none()
+    if not session:
+        raise HTTPException(status_code=404, detail="Chat session not found")
+    await db.delete(session)
+    await db.commit()
+    return {"status": "deleted", "id": str(chat_id)}
+
+
 @router.post("/ask", response_model=AskResponse)
 async def ask_chatbot(req: AskRequest, db: AsyncSession = Depends(get_db)):
-    return await answer_question(
-        db,
-        query=req.query,
-        document_ids=req.document_ids,
-        company=req.company,
-        fiscal_year=req.fiscal_year,
-    )
+    try:
+        return await answer_question(
+            db,
+            query=req.query,
+            document_ids=req.document_ids,
+            chat_id=req.chat_id,
+            company=req.company,
+            fiscal_year=req.fiscal_year,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 @router.post("/claims/analyse", response_model=ClaimAnalysisResponse)

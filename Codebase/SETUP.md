@@ -75,9 +75,21 @@ LLM_API_KEY=nvapi-your-key-here
 
 # NVIDIA NIM OpenAI-Compatible Embeddings (defaults to LLM_BASE_URL / LLM_API_KEY if unset)
 EMBEDDING_BASE_URL=https://integrate.api.nvidia.com/v1
-EMBEDDING_MODEL_NAME=nvidia/nv-embedqa-e5-v5
+EMBEDDING_MODEL_NAME=nvidia/nemotron-3.5-embed-1b
 EMBEDDING_API_KEY=nvapi-your-key-here
-EMBEDDING_DIM=1024
+EMBEDDING_DIM=2048
+
+# Dedicated Intent Classifier, Query Rewriter & Reranker models
+INTENT_MODEL_NAME=nvidia/llama-3.1-nemotron-safety-guard-8b-v3
+REWRITE_MODEL_NAME=thinkingmachines/inkling-2-mini
+RERANK_MODEL_NAME=thinkingmachines/inkling-2-mini
+
+# Opik Observability & Tracing (optional)
+OPIK_ENABLED=true
+OPIK_PROJECT_NAME=FilingLens
+OPIK_API_KEY=
+OPIK_WORKSPACE=
+OPIK_URL_OVERRIDE=
 
 UPLOAD_DIR=./uploads
 MAX_UPLOAD_MB=50
@@ -108,12 +120,15 @@ Interactive API documentation is available at `http://localhost:8000/docs`.
 
 ### 3.5 Run Backend Unit Tests
 ```bash
-pytest -v
+.venv/bin/pytest -v
 ```
-Tests cover:
+Tests (24 total) cover:
 - [test_calculator.py](file:///Users/gauravpandey/Documents/FilingLens/Codebase/backend/tests/test_calculator.py) — Worked ratio examples, unit normalization, and basis/currency validation.
-- [test_pii_masker.py](file:///Users/gauravpandey/Documents/FilingLens/Codebase/backend/tests/test_pii_masker.py) — Aadhaar, PAN, phone, email, address, and private vs. public person-name masking.
+- [test_chat_memory.py](file:///Users/gauravpandey/Documents/FilingLens/Codebase/backend/tests/test_chat_memory.py) — Mandatory document selection, 6-turn memory relevance, sliding window, and summarization.
 - [test_chunker.py](file:///Users/gauravpandey/Documents/FilingLens/Codebase/backend/tests/test_chunker.py) — Atomic table preservation and semantic topic-shift splitting.
+- [test_embeddings_resilient.py](file:///Users/gauravpandey/Documents/FilingLens/Codebase/backend/tests/test_embeddings_resilient.py) — Resilient per-chunk fallback skipping `422` safety-rejected chunks.
+- [test_pii_masker.py](file:///Users/gauravpandey/Documents/FilingLens/Codebase/backend/tests/test_pii_masker.py) — Aadhaar, PAN, phone, email, address, and private vs. public person-name masking.
+- [test_rag_pipeline.py](file:///Users/gauravpandey/Documents/FilingLens/Codebase/backend/tests/test_rag_pipeline.py) — Deterministic guardrails, intent classifier, query rewriter, neural reranker, and sufficiency checks.
 - [test_validation_and_notes.py](file:///Users/gauravpandey/Documents/FilingLens/Codebase/backend/tests/test_validation_and_notes.py) — Corrupt/empty/encrypted PDF rejection, XBRL validation, investment-advice refusal, and mandatory 3 follow-up checks on mismatch.
 
 ---

@@ -1,6 +1,8 @@
 from app.models.entities import (
     AnalystNote,
     Answer,
+    ChatMessage,
+    ChatSession,
     ClaimAnalysis,
     Document,
     DocumentChunk,
@@ -10,6 +12,8 @@ from app.models.entities import (
 __all__ = [
     "AnalystNote",
     "Answer",
+    "ChatMessage",
+    "ChatSession",
     "ClaimAnalysis",
     "Document",
     "DocumentChunk",

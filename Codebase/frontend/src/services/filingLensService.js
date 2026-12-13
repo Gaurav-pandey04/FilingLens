@@ -26,6 +26,11 @@ export const documentService = {
 };
 
 export const chatService = {
+  createChatSession: (payload) => apiClient.post("/chats", payload),
+  listChatSessions: () => apiClient.get("/chats"),
+  getChatSession: (chatId) => apiClient.get(`/chats/${chatId}`),
+  updateChatSession: (chatId, payload) => apiClient.patch(`/chats/${chatId}`, payload),
+  deleteChatSession: (chatId) => apiClient.delete(`/chats/${chatId}`),
   askQuestion: (payload) => apiClient.post("/ask", payload),
 };
 

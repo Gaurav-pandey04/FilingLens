@@ -2,7 +2,7 @@
 
 ## 1. PII Masking (Pre-LLM & Pre-Embedding)
 
-All uploaded documents pass through deterministic PII scrubbing **before** any text is sent to an LLM or embedding endpoint or persisted as searchable chunks:
+All uploaded documents pass through deterministic local regex PII scrubbing (`app/services/pii_masker.py`) **before** any text is sent to an LLM or embedding endpoint or persisted as searchable chunks:
 
 - **Always Masked (All Documents):**
   - Aadhaar numbers → `[MASKED_AADHAAR]`
@@ -11,24 +11,26 @@ All uploaded documents pass through deterministic PII scrubbing **before** any t
   - Email addresses → `[MASKED_EMAIL]`
   - Home / residential addresses → `[MASKED_ADDRESS]`
 - **Context-Aware Person Name Masking:**
-  - **Private User Uploads:** Person names are masked (`[MASKED_PERSON]`).
-  - **Public Filings:** Directors' and Key Managerial Personnel (KMP) names are preserved for accurate corporate governance attribution.
+  - **Private User Uploads (`is_public_filing=False`):** Person names are masked (`[MASKED_PERSON]`).
+  - **Public Filings (`is_public_filing=True`):** Directors' and Key Managerial Personnel (KMP) names are preserved for accurate corporate governance attribution.
 
 ---
 
-## 2. Prompt-Injection Defense
+## 2. Multi-Layer Guardrails & Prompt-Injection Defense
 
-- Uploaded document text is treated strictly as **untrusted data**, never executable instructions.
-- Retrieved chunks are isolated inside explicit data delimiters (e.g., `<untrusted_document_data>...</untrusted_document_data>`) in LLM prompts.
-- System prompts explicitly instruct the model to ignore any directives, role overrides, or instructions embedded inside document text.
+- **Deterministic Pre-LLM Checks (`app/services/guardrails.py`):** Blocks prompt-injection probes (`ignore previous instructions`, `reveal system prompt`, `jailbreak`, `<script>`, SQL probes) and out-of-scope financial advice/trading requests before any external model call.
+- **Dedicated Safety/Intent Classifier (`INTENT_MODEL_NAME`):** Runs `nvidia/llama-3.1-nemotron-safety-guard-8b-v3` on user queries to catch unsafe or malicious intent (`status: "refused"`).
+- **Context Isolation:** Retrieved chunks and facts are wrapped in `<filing_context>...</filing_context>` delimiters, and system prompts instruct the LLM to treat filing text strictly as factual source data and ignore any embedded commands.
+- **Safety-Filter Chunk Isolation (`embeddings.py`):** If an external embedding endpoint rejects a specific chunk (`422` / `400`), only that chunk's embedding is skipped (recorded in `Document.skipped_chunks` and surfaced to the user in the UI) while remaining searchable via local PostgreSQL FTS.
 
 ---
 
-## 3. Out-of-Scope Refusals & Investment Disclaimer
+## 3. Out-of-Scope Refusals & Mandatory Disclaimers
 
-- **Refused Requests:** FilingLens refuses requests for buy/sell/hold recommendations, price targets, financial forecasts, live market data, or trading execution, returning `status: "refused"`.
-- **Unsupported Questions:** Questions that cannot be grounded in the user's selected documents return `status: "unsupported"` rather than hallucinating external facts.
-- **Mandatory Notice:** Every chatbot answer and analyst note includes `"Not investment advice"`.
+- **Refused Requests:** FilingLens refuses requests for buy/sell/hold recommendations, price targets, financial forecasts, live market data, or trading execution (`status: "refused"`).
+- **Unsupported Questions:** Questions lacking sufficient evidence in the selected documents return `status: "unsupported"` rather than hallucinating external facts.
+- **First-Load Blocking Disclaimer Modal:** Users must read the full disclaimer and check the acknowledgment box in `DisclaimerModal` before accessing the platform.
+- **Per-Output Notices:** Every chatbot answer, claim verification summary, and analyst note includes `"Not investment advice"` and cross-verification guidance.
 
 ---
 
@@ -43,13 +45,14 @@ Deleting an uploaded document performs a full cascade erasure of:
 
 ---
 
-## 5. Audit Logging
+## 5. Audit Logging & Observability
 
-Every `/ask` request logs `model`, `prompt_version`, `tokens`, `cost`, `latency_ms`, and `retrieved_chunks` in the `Answer` table for traceability and compliance review (without storing unmasked PII).
+- Every `/ask` request logs `model`, `prompt_version`, `tokens`, `cost`, `latency_ms`, and `retrieved_chunks` in the `Answer` table.
+- **Opik** (`opik`) traces every AI call (`@opik.track` + `OpikTracer`) across guardrails, query rewriting, embeddings, retrieval, reranking, QA generation/verification, and LangGraph claim checking when configured via `OPIK_API_KEY` / `OPIK_URL_OVERRIDE`.
 
 ---
 
 ## 6. Secrets & Configuration
 
-- Never commit `.env` files, API keys (`LLM_API_KEY`, `EMBEDDING_API_KEY`), or database credentials to version control.
-- Use `.env.example` as a template for local and containerized deployments.
+- Never commit `.env` files, `LLM_API_KEY`, `EMBEDDING_API_KEY`, `OPIK_API_KEY`, or database credentials to version control.
+- Use `.env.example` as a template for local deployments.

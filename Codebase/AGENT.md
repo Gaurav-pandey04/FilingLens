@@ -12,25 +12,30 @@ This file defines the technical rules and guardrails for AI coding agents and co
   - **60% Primary Canvas:** `#F8FAFC` (app background), `#FFFFFF` (cards, chat surface).
   - **30% Secondary Structure:** `#F1F5F9` (sidebars/panels), `#E2E8F0` (borders), `#0F172A` / `#475569` (typography).
   - **10% Accent:** `#0F766E` (primary CTA/active), `#059669` (verified), `#D97706` (warning), `#DC2626` (mismatch/error).
-- **Backend:** Python 3.11+, FastAPI, Pydantic v2, SQLAlchemy 2.0 (async), Alembic.
+- **UI/UX Conventions:**
+  - `FactsInspector` and `SourceInspector` open as full-screen slide-over drawers (`position: fixed; inset: 0;`).
+  - `SourceInspector` renders Markdown tables, headings, lists, and inline formatting via `MarkdownContent`.
+  - Sidebars collapse from bottom toggle controls and adapt cleanly on mobile (`<= 768px`).
+  - `DisclaimerModal` gates initial platform access until scrolled to the bottom and acknowledged.
+- **Backend:** Python 3.11+, FastAPI, Pydantic v2, SQLAlchemy 2.0 (async).
 - **Database:** PostgreSQL 16 (`pgvector/pgvector:pg16`) with `pgvector` + PostgreSQL Full-Text Search.
-- **LLM & Embeddings:** NVIDIA NIM OpenAI-compatible endpoints via `langchain-openai` and `langgraph`, configured via `LLM_BASE_URL`, `LLM_MODEL_NAME`, `LLM_API_KEY`, `EMBEDDING_BASE_URL`, `EMBEDDING_MODEL_NAME`, `EMBEDDING_API_KEY`.
+- **LLM, Embeddings & Tracing:** NVIDIA NIM OpenAI-compatible endpoints via `langchain-openai` and `langgraph` (`LLM_*`, `EMBEDDING_*`, `INTENT_*`, `REWRITE_*`, `RERANK_*`), traced with **Opik** (`app/core/observability.py`).
 
 ---
 
 ## 2. Critical Domain Rules
 
-1. **No Naive Chunking:** Never split documents with fixed-character windows. Always respect Docling section boundaries, keep financial tables intact as atomic chunks, and split long narrative sections at semantic topic shifts.
+1. **No Naive Chunking:** Never split documents with fixed-character windows. Respect Docling section boundaries, keep financial tables intact as atomic chunks, and split long narrative sections at semantic topic shifts.
 2. **PII Before External Calls:** Always run `pii_masker` before sending any document text to `OpenAIEmbeddings` or `ChatOpenAI`.
 3. **Zero LLM Math for Ratios:** All calculations in `POST /calculate` must be deterministic pure Python (`Decimal`) reading `FinancialFact` rows. Enforce matching `basis` and `currency`, and normalize `crore`, `lakh`, and `million`.
-4. **Prompt-Injection Isolation:** Always wrap retrieved document chunks in untrusted data delimiters.
-5. **Mandatory Follow-Up Checks:** Whenever `POST /notes` generates a note from a claim analysis with any `does not match` verdict, automatically include the 3 mandatory follow-up checks (basis/currency check, restatements/reclassifications check, IR escalation).
-6. **Mandatory Disclaimer:** Include `"Not investment advice"` on every chatbot response and analyst note.
+4. **Prompt-Injection Isolation & Guardrails:** Run deterministic + `INTENT_MODEL_NAME` guardrails on queries, and wrap retrieved context in `<filing_context>` delimiters instructing the model to ignore any embedded commands.
+5. **Trace Every AI Call:** Wrap AI service functions with `@track_ai` and pass `get_opik_callbacks(...)` to LangChain/LangGraph `.ainvoke(...)` calls.
+6. **Mandatory Follow-Up Checks:** Whenever `POST /notes` generates a note from a claim analysis with any `does not match` verdict, automatically include the 3 mandatory follow-up checks (basis/currency check, restatements/reclassifications check, IR escalation).
+7. **Mandatory Disclaimer:** Include `"Not investment advice"` on every chatbot response and analyst note, and preserve the first-load `DisclaimerModal`.
 
 ---
 
 ## 3. Verification Commands
 
-- **Backend tests:** `cd backend && pytest -v`
-- **Frontend build:** `cd frontend && npm run build`
-- **Full stack:** `docker compose up -d --build`
+- **Backend tests:** `cd backend && .venv/bin/pytest -v`
+- **Frontend tests & build:** `cd frontend && npm test && npm run build`

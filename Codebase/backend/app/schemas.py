@@ -53,6 +53,7 @@ class FinancialFactResponse(BaseModel):
 
 class AskRequest(BaseModel):
     query: str = Field(..., min_length=2, max_length=2000)
+    chat_id: UUID | None = None
     document_ids: list[UUID] = Field(default_factory=list)
     company: str | None = None
     fiscal_year: str | None = None
@@ -65,6 +66,7 @@ class AnswerSentence(BaseModel):
 
 
 class CitationDetail(BaseModel):
+    document_name: str | None = None
     section: str | None = None
     page: int | None = None
     basis: str = "consolidated"
@@ -74,11 +76,49 @@ class CitationDetail(BaseModel):
 
 
 class AskResponse(BaseModel):
+    chat_id: UUID | None = None
     status: Literal["answered", "refused", "unsupported"]
     sentences: list[AnswerSentence] = Field(default_factory=list)
     citations: dict[str, CitationDetail] = Field(default_factory=dict)
     notice: str = "Not investment advice"
     reason: str | None = None
+
+
+class ChatSessionCreateRequest(BaseModel):
+    document_ids: list[UUID] = Field(..., min_length=1)
+
+
+class ChatSessionUpdateRequest(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=255)
+    is_pinned: bool | None = None
+
+
+class ChatMessageResponse(BaseModel):
+    id: UUID
+    chat_id: UUID
+    message_index: int
+    role: Literal["user", "assistant"]
+    content: str
+    response_json: dict[str, Any] | None = None
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class ChatSessionResponse(BaseModel):
+    id: UUID
+    title: str
+    document_ids: list[str]
+    is_pinned: bool = False
+    summary: str | None = None
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class ChatSessionDetailResponse(ChatSessionResponse):
+    messages: list[ChatMessageResponse] = Field(default_factory=list)
 
 
 class ExtractedClaim(BaseModel):

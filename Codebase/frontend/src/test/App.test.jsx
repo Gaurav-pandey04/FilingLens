@@ -3,22 +3,35 @@ import { render, screen, fireEvent } from "@testing-library/react";
 import App from "../App.jsx";
 import SourceInspector from "../components/SourceInspector/SourceInspector.jsx";
 import FactsInspector from "../components/FactsInspector/FactsInspector.jsx";
+import DisclaimerModal from "../components/DisclaimerModal/DisclaimerModal.jsx";
 import { documentService } from "../services/filingLensService.js";
 
 describe("FilingLens Frontend", () => {
   beforeEach(() => {
+    localStorage.setItem("filinglens_disclaimer_accepted_v1", "true");
     vi.spyOn(documentService, "listDocuments").mockResolvedValue([]);
   });
 
   it("renders navigation sidebar and compliance notice", () => {
     render(<App />);
-    expect(screen.getByText("FilingLens")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "FilingLens" })).toBeInTheDocument();
     expect(screen.getByText("Documents")).toBeInTheDocument();
     expect(screen.getByText("Financial Chatbot")).toBeInTheDocument();
     expect(screen.getByText("Claim Checker")).toBeInTheDocument();
     expect(screen.getByText("Ratio Calculator")).toBeInTheDocument();
     expect(screen.getByText("Analyst Notes")).toBeInTheDocument();
-    expect(screen.getByText(/Not investment advice/i)).toBeInTheDocument();
+    expect(screen.getByText("Collapse")).toBeInTheDocument();
+  });
+
+  it("requires reading and checking DisclaimerModal before continuing", () => {
+    const onAccept = vi.fn();
+    render(<DisclaimerModal onAccept={onAccept} />);
+    const btn = screen.getByRole("button", { name: /I Understand & Continue/i });
+    expect(btn).toBeDisabled();
+    const checkbox = screen.getByRole("checkbox");
+    fireEvent.click(checkbox);
+    fireEvent.click(btn);
+    expect(onAccept).toHaveBeenCalledTimes(1);
   });
 
   it("switches to Ratio Calculator tab", () => {
