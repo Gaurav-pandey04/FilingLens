@@ -18,13 +18,33 @@ class Settings(BaseSettings):
     LLM_API_KEY: str = ""
 
     EMBEDDING_BASE_URL: str | None = None
-    EMBEDDING_MODEL_NAME: str = "nvidia/nv-embedqa-e5-v5"
+    EMBEDDING_MODEL_NAME: str = "nvidia/nemotron-3.5-embed-1b"
     EMBEDDING_API_KEY: str | None = None
-    EMBEDDING_DIM: int = 1024
+    EMBEDDING_DIM: int = 2048
+
+    # Dedicated Intent Classifier, Query Rewriter & Reranker models (default to LLM_BASE_URL / LLM_API_KEY)
+    INTENT_BASE_URL: str | None = None
+    INTENT_MODEL_NAME: str = "nvidia/llama-3.1-nemotron-safety-guard-8b-v3"
+    INTENT_API_KEY: str | None = None
+
+    REWRITE_BASE_URL: str | None = None
+    REWRITE_MODEL_NAME: str = "thinkingmachines/inkling-2-mini"
+    REWRITE_API_KEY: str | None = None
+
+    RERANK_BASE_URL: str | None = None
+    RERANK_MODEL_NAME: str = "thinkingmachines/inkling-2-mini"
+    RERANK_API_KEY: str | None = None
 
     UPLOAD_DIR: Path = Path("./uploads")
     MAX_UPLOAD_MB: int = 50
     CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
+
+    # Opik Observability & Tracing
+    OPIK_ENABLED: bool = True
+    OPIK_API_KEY: str | None = None
+    OPIK_WORKSPACE: str | None = None
+    OPIK_PROJECT_NAME: str = "FilingLens"
+    OPIK_URL_OVERRIDE: str | None = None
 
     @model_validator(mode="after")
     def _resolve_embedding_defaults(self) -> "Settings":
@@ -32,6 +52,18 @@ class Settings(BaseSettings):
             self.EMBEDDING_BASE_URL = self.LLM_BASE_URL
         if not self.EMBEDDING_API_KEY:
             self.EMBEDDING_API_KEY = self.LLM_API_KEY
+        if not self.INTENT_BASE_URL:
+            self.INTENT_BASE_URL = self.LLM_BASE_URL
+        if not self.INTENT_API_KEY:
+            self.INTENT_API_KEY = self.LLM_API_KEY
+        if not self.REWRITE_BASE_URL:
+            self.REWRITE_BASE_URL = self.LLM_BASE_URL
+        if not self.REWRITE_API_KEY:
+            self.REWRITE_API_KEY = self.LLM_API_KEY
+        if not self.RERANK_BASE_URL:
+            self.RERANK_BASE_URL = self.LLM_BASE_URL
+        if not self.RERANK_API_KEY:
+            self.RERANK_API_KEY = self.LLM_API_KEY
         return self
 
 

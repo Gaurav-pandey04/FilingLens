@@ -5,6 +5,7 @@ from typing import Iterable
 from langchain_openai import OpenAIEmbeddings
 
 from app.core.config import settings
+from app.core.observability import track_ai
 
 
 def get_embedding_client(input_type: str = "passage") -> OpenAIEmbeddings:
@@ -26,6 +27,7 @@ def _is_non_retryable_input_error(exc: Exception) -> bool:
     return any(code in msg for code in ("422", "400", "content safety", "rejected"))
 
 
+@track_ai(name="embeddings.embed_texts_resilient", tags=["embeddings"])
 async def embed_texts_resilient(
     texts: list[str],
     batch_size: int = 32,
@@ -96,6 +98,7 @@ async def embed_texts_with_retry(
     return [v if v is not None else [] for v in vectors]
 
 
+@track_ai(name="embeddings.embed_query", tags=["embeddings"])
 async def embed_query(query: str, client: OpenAIEmbeddings | None = None) -> list[float]:
     embedder = client or get_embedding_client(input_type="query")
     return await embedder.aembed_query(query)
