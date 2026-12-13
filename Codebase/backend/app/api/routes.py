@@ -1,0 +1,218 @@
+from pathlib import Path
+from uuid import UUID, uuid4
+
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile, status
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import settings
+from app.core.database import get_db
+from app.models.entities import AnalystNote, Answer, ClaimAnalysis, Document, FinancialFact
+from app.schemas import (
+    AnalystNoteResponse,
+    AskRequest,
+    AskResponse,
+    CalculateRequest,
+    CalculateResponse,
+    ClaimAnalyseRequest,
+    ClaimAnalysisResponse,
+    ClaimResumeRequest,
+    DocumentResponse,
+    FinancialFactResponse,
+    NoteCreateRequest,
+    NoteUpdateRequest,
+)
+from app.services.calculator import calculate_ratios_from_db
+from app.services.claim_checker import resume_claim_analysis, start_claim_analysis
+from app.services.ingestion import run_document_ingestion
+from app.services.notes_service import create_analyst_note
+from app.services.qa_service import answer_question
+from app.services.validation import validate_upload
+
+router = APIRouter()
+
+
+@router.get("/health")
+async def health() -> dict[str, str]:
+    return {"status": "ok", "service": settings.APP_NAME}
+
+
+@router.post("/documents", response_model=DocumentResponse, status_code=status.HTTP_202_ACCEPTED)
+async def upload_document(
+    background_tasks: BackgroundTasks,
+    file: UploadFile = File(...),
+    is_public_filing: bool = Form(True),
+    company: str | None = Form(None),
+    fiscal_year: str | None = Form(None),
+    basis: str = Form("consolidated"),
+    db: AsyncSession = Depends(get_db),
+):
+    content = await file.read()
+    file_type = validate_upload(file.filename or "", content)
+
+    settings.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    doc_id = uuid4()
+    safe_name = Path(file.filename or "upload").name
+    dest_path = settings.UPLOAD_DIR / f"{doc_id}_{safe_name}"
+    dest_path.write_bytes(content)
+
+    doc = Document(
+        id=doc_id,
+        filename=safe_name,
+        file_type=file_type,
+        file_path=str(dest_path),
+        file_size_bytes=len(content),
+        is_public_filing=is_public_filing,
+        status="queued",
+        company=company,
+        fiscal_year=fiscal_year,
+        basis=basis if basis in {"consolidated", "standalone"} else "consolidated",
+    )
+    db.add(doc)
+    await db.commit()
+    await db.refresh(doc)
+
+    background_tasks.add_task(run_document_ingestion, doc.id)
+    return doc
+
+
+@router.get("/documents", response_model=list[DocumentResponse])
+async def list_documents(db: AsyncSession = Depends(get_db)):
+    rows = (await db.execute(select(Document).order_by(Document.created_at.desc()))).scalars().all()
+    return list(rows)
+
+
+@router.get("/documents/{document_id}", response_model=DocumentResponse)
+async def get_document(document_id: UUID, db: AsyncSession = Depends(get_db)):
+    doc = (await db.execute(select(Document).where(Document.id == document_id))).scalar_one_or_none()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found")
+    return doc
+
+
+@router.get("/documents/{document_id}/facts", response_model=list[FinancialFactResponse])
+async def get_document_facts(document_id: UUID, db: AsyncSession = Depends(get_db)):
+    rows = (
+        await db.execute(select(FinancialFact).where(FinancialFact.document_id == document_id))
+    ).scalars().all()
+    return list(rows)
+
+
+async def _erase_upload(upload_id: UUID, db: AsyncSession) -> dict[str, str]:
+    doc = (await db.execute(select(Document).where(Document.id == upload_id))).scalar_one_or_none()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Upload not found")
+
+    file_path = Path(doc.file_path)
+    if file_path.exists():
+        file_path.unlink(missing_ok=True)
+
+    # Erase Answer audit traces referencing this document ID
+    all_answers = (await db.execute(select(Answer))).scalars().all()
+    uid_str = str(upload_id)
+    for ans in all_answers:
+        if uid_str in (ans.document_ids or []):
+            await db.execute(delete(Answer).where(Answer.id == ans.id))
+
+    await db.delete(doc)
+    await db.commit()
+    return {"status": "deleted", "id": uid_str}
+
+
+@router.delete("/uploads/{upload_id}")
+async def delete_upload(upload_id: UUID, db: AsyncSession = Depends(get_db)):
+    return await _erase_upload(upload_id, db)
+
+
+@router.delete("/documents/{upload_id}")
+async def delete_document_alias(upload_id: UUID, db: AsyncSession = Depends(get_db)):
+    return await _erase_upload(upload_id, db)
+
+
+@router.post("/ask", response_model=AskResponse)
+async def ask_chatbot(req: AskRequest, db: AsyncSession = Depends(get_db)):
+    return await answer_question(
+        db,
+        query=req.query,
+        document_ids=req.document_ids,
+        company=req.company,
+        fiscal_year=req.fiscal_year,
+    )
+
+
+@router.post("/claims/analyse", response_model=ClaimAnalysisResponse)
+async def analyse_claims(req: ClaimAnalyseRequest, db: AsyncSession = Depends(get_db)):
+    doc = (await db.execute(select(Document).where(Document.id == req.document_id))).scalar_one_or_none()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found")
+    return await start_claim_analysis(
+        db,
+        document_id=req.document_id,
+        reference_document_ids=req.reference_document_ids,
+    )
+
+
+@router.post("/claims/{analysis_id}/resume", response_model=ClaimAnalysisResponse)
+async def resume_claims(
+    analysis_id: UUID,
+    req: ClaimResumeRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        return await resume_claim_analysis(db, analysis_id=analysis_id, req=req)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/claims", response_model=list[ClaimAnalysisResponse])
+async def list_claim_analyses(db: AsyncSession = Depends(get_db)):
+    rows = (await db.execute(select(ClaimAnalysis).order_by(ClaimAnalysis.created_at.desc()))).scalars().all()
+    return list(rows)
+
+
+@router.get("/claims/{analysis_id}", response_model=ClaimAnalysisResponse)
+async def get_claim_analysis(analysis_id: UUID, db: AsyncSession = Depends(get_db)):
+    row = (await db.execute(select(ClaimAnalysis).where(ClaimAnalysis.id == analysis_id))).scalar_one_or_none()
+    if not row:
+        raise HTTPException(status_code=404, detail="Claim analysis not found")
+    return row
+
+
+@router.post("/calculate", response_model=CalculateResponse)
+async def calculate_ratios(req: CalculateRequest, db: AsyncSession = Depends(get_db)):
+    return await calculate_ratios_from_db(db, req)
+
+
+@router.post("/notes", response_model=AnalystNoteResponse)
+async def generate_note(req: NoteCreateRequest, db: AsyncSession = Depends(get_db)):
+    try:
+        return await create_analyst_note(db, claim_analysis_id=req.claim_analysis_id, title=req.title)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/notes", response_model=list[AnalystNoteResponse])
+async def list_notes(db: AsyncSession = Depends(get_db)):
+    rows = (await db.execute(select(AnalystNote).order_by(AnalystNote.created_at.desc()))).scalars().all()
+    return list(rows)
+
+
+@router.get("/notes/{note_id}", response_model=AnalystNoteResponse)
+async def get_note(note_id: UUID, db: AsyncSession = Depends(get_db)):
+    note = (await db.execute(select(AnalystNote).where(AnalystNote.id == note_id))).scalar_one_or_none()
+    if not note:
+        raise HTTPException(status_code=404, detail="Note not found")
+    return note
+
+
+@router.put("/notes/{note_id}", response_model=AnalystNoteResponse)
+async def update_note(note_id: UUID, req: NoteUpdateRequest, db: AsyncSession = Depends(get_db)):
+    note = (await db.execute(select(AnalystNote).where(AnalystNote.id == note_id))).scalar_one_or_none()
+    if not note:
+        raise HTTPException(status_code=404, detail="Note not found")
+    if req.title is not None:
+        note.title = req.title
+    note.content_markdown = req.content_markdown
+    await db.commit()
+    await db.refresh(note)
+    return note

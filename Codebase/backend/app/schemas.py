@@ -1,0 +1,197 @@
+from datetime import datetime
+from typing import Any, Literal
+from uuid import UUID
+
+from pydantic import BaseModel, Field
+
+
+class DocumentResponse(BaseModel):
+    id: UUID
+    filename: str
+    file_type: str
+    file_size_bytes: int
+    is_public_filing: bool
+    status: str
+    error_message: str | None = None
+    ocr_low_confidence: bool
+    company: str | None = None
+    fiscal_year: str | None = None
+    period: str | None = None
+    basis: str
+    currency: str
+    unit: str
+    page_count: int | None = None
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class FinancialFactResponse(BaseModel):
+    id: UUID
+    document_id: UUID
+    company: str | None = None
+    fiscal_year: str | None = None
+    period: str | None = None
+    basis: str
+    currency: str
+    unit: str
+    metric_name: str
+    normalized_metric: str
+    value: float
+    raw_value: str
+    includes_lease_liabilities: bool | None = None
+    page: int | None = None
+    section: str | None = None
+
+    model_config = {"from_attributes": True}
+
+
+class AskRequest(BaseModel):
+    query: str = Field(..., min_length=2, max_length=2000)
+    document_ids: list[UUID] = Field(default_factory=list)
+    company: str | None = None
+    fiscal_year: str | None = None
+
+
+class AnswerSentence(BaseModel):
+    text: str
+    chunk_ids: list[str] = Field(default_factory=list)
+    verified: bool
+
+
+class CitationDetail(BaseModel):
+    section: str | None = None
+    page: int | None = None
+    basis: str = "consolidated"
+    unit: str = "INR crore"
+    text: str
+    ocr_low_confidence: bool = False
+
+
+class AskResponse(BaseModel):
+    status: Literal["answered", "refused", "unsupported"]
+    sentences: list[AnswerSentence] = Field(default_factory=list)
+    citations: dict[str, CitationDetail] = Field(default_factory=dict)
+    notice: str = "Not investment advice"
+    reason: str | None = None
+
+
+class ExtractedClaim(BaseModel):
+    claim_id: str
+    metric: str
+    period: str
+    basis: str = "consolidated"
+    stated_value: str
+    unit: str = "INR crore"
+    source_quote: str | None = None
+
+
+class VerifiedClaim(ExtractedClaim):
+    verdict: Literal["matches filing", "does not match", "cannot determine"]
+    reported_value: str | None = None
+    explanation: str
+    chunk_ids: list[str] = Field(default_factory=list)
+
+
+class ClaimAnalyseRequest(BaseModel):
+    document_id: UUID
+    reference_document_ids: list[UUID] = Field(default_factory=list)
+
+
+class ClaimResumeRequest(BaseModel):
+    action: Literal["verify", "cancel"]
+    claims: list[ExtractedClaim] = Field(default_factory=list)
+
+
+class ClaimAnalysisResponse(BaseModel):
+    id: UUID
+    document_id: UUID
+    reference_document_ids: list[str]
+    status: str
+    extracted_claims: list[dict[str, Any]]
+    verified_claims: list[dict[str, Any]]
+    error_message: str | None = None
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class MetricInput(BaseModel):
+    value: float
+    unit: str = "INR crore"
+    basis: str = "consolidated"
+    currency: str = "INR"
+    includes_lease_liabilities: bool | None = None
+
+
+class CalculateRequest(BaseModel):
+    document_id: UUID | None = None
+    fiscal_year: str | None = None
+    previous_fiscal_year: str | None = None
+    basis: str = "consolidated"
+    currency: str = "INR"
+    target_unit: str = "INR crore"
+    ratios: list[
+        Literal[
+            "operating_margin",
+            "yoy_growth",
+            "return_on_equity",
+            "debt_to_equity",
+            "current_ratio",
+            "free_cash_flow",
+        ]
+    ] = Field(
+        default_factory=lambda: [
+            "operating_margin",
+            "yoy_growth",
+            "return_on_equity",
+            "debt_to_equity",
+            "current_ratio",
+            "free_cash_flow",
+        ]
+    )
+    overrides: dict[str, MetricInput] = Field(default_factory=dict)
+
+
+class RatioResult(BaseModel):
+    ratio: str
+    value: float | str | None
+    display: str
+    formula: str
+    basis: str
+    currency: str
+    unit: str | None = None
+    includes_lease_liabilities: bool | None = None
+    note: str | None = None
+
+
+class CalculateResponse(BaseModel):
+    basis: str
+    currency: str
+    target_unit: str
+    results: list[RatioResult]
+
+
+class NoteCreateRequest(BaseModel):
+    claim_analysis_id: UUID
+    title: str | None = None
+
+
+class NoteUpdateRequest(BaseModel):
+    title: str | None = None
+    content_markdown: str
+
+
+class AnalystNoteResponse(BaseModel):
+    id: UUID
+    claim_analysis_id: UUID
+    title: str
+    content_markdown: str
+    follow_up_checks: list[str]
+    cited_chunk_ids: list[str]
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = {"from_attributes": True}
