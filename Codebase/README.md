@@ -8,6 +8,14 @@
 
 ## Key Features
 
+- **Authentication & User-Level Isolation (`POST /auth/register`, `POST /auth/login`, `POST /auth/google`, `PATCH /auth/profile`, `POST /auth/password`):**
+  - Direct **Google Sign-In** (Google Identity Services ID token verified via Google JWKS) and **Email & Password** authentication (`pbkdf2_hmac` + HS256 JWTs).
+  - Consistent **Top Navbar** across all views with **User Profile** modal (Edit Profile, Change/Set Password, Sign Out) and **Platform Guide** launcher.
+- **Multi-Workspace Isolation (`/workspaces`):**
+  - Strictly isolates documents, chunks, facts, chat sessions, claim analyses, and analyst notes per user and per workspace (`X-Workspace-Id`).
+  - Create, switch, rename, and delete workspaces with universal **Confirmation Modals** (`ConfirmModal`) guarding every delete action in the app.
+- **Landing Page & Guided Onboarding:**
+  - Animated **Landing Page** (`LandingView`) with interactive product previews → **Sign In / Create Account** (`LoginView`) → **DisclaimerModal** → **8-step Spotlight Onboarding Guide** (`OnboardingGuide`) with step-by-step workflow rail and skip option.
 - **Document Upload, Hashing & Live Progress (`POST /documents`, `POST /documents/{id}/retry`, `DELETE /uploads/{id}`):**
   - Drag-and-drop PDF and XBRL uploads with live 4-stage progress (`queued` → `parsing` → `chunking` → `embedding` → `ready` / `failed`) including per-page Docling progress (`Parsed X of Y pages...`).
   - SHA-256 document-level and chunk-level deduplication to reuse cached chunks and embeddings.
@@ -18,9 +26,9 @@
   - 6-turn direct memory + rolling summary of older turns + sliding-window context-budget guard.
   - Multi-stage RAG pipeline: deterministic guardrails + dedicated safety/intent classifier (`INTENT_MODEL_NAME`) → query rewriter (`REWRITE_MODEL_NAME`) → hybrid retrieval (`pgvector` + OR-FTS + `ILIKE` + `FinancialFact`) with Reciprocal Rank Fusion (RRF) + neural reranker (`RERANK_MODEL_NAME`) → sufficiency check → grounded generation + faithfulness verifier.
   - Clickable document-name citation pills opening a full-screen **Source Inspector** drawer that renders Markdown tables, headings, lists, and code blocks.
-- **LangGraph Claim Checker (`POST /claims/analyse`):** Stateful LangGraph workflow with a human-in-the-loop checkpoint to review/edit extracted management claims before verifying them against reported filings (`matches filing`, `does not match`, `cannot determine`).
-- **Deterministic Ratio Calculator (`POST /calculate`):** Pure Python (`Decimal`) calculations for Operating Margin, YoY Growth, Return on Equity, Debt to Equity, Current Ratio, and Free Cash Flow with strict basis/currency checks and unit normalization (`crore`, `lakh`, `million`).
-- **Analyst Notes (`POST /notes`):** Editable, Markdown-exportable analyst notes citing retrieved chunks, automatically appending 3 mandatory follow-up checks whenever a mismatch is detected.
+- **LangGraph Claim Checker (`POST /claims/analyse`):** Component-by-component 3-step wizard with a human-in-the-loop checkpoint (without re-triggering extraction on resume) to review/edit extracted management claims before verifying them against reported filings (`matches filing`, `does not match`, `cannot determine`), showing `filename · section · p.X` citation pills.
+- **Deterministic Ratio Calculator (`POST /calculate`):** Pure Python (`Decimal`) calculations for Operating Margin, YoY Growth, Return on Equity, Debt to Equity, Current Ratio, and Free Cash Flow with strict basis/currency checks, unit normalization (`crore`, `lakh`, `million`), automatic fiscal-year detection, deterministic fact ranking, and `inputs_used` transparency.
+- **Analyst Notes (`POST /notes`, `PUT /notes/{id}`, `DELETE /notes/{id}`):** Fixed-frame workspace with scrollable content, Preview/Edit/Split Markdown views, inline rename & confirmed delete in the sidebar, human-readable source citations, and 3 mandatory follow-up checks on mismatches.
 - **Opik Observability:** End-to-end tracing across guardrails, query rewriting, embeddings, retrieval, reranking, QA generation/verification, and LangGraph claim checking.
 
 ---

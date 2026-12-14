@@ -1,12 +1,22 @@
 .shell {
-  min-height: 100vh;
+  height: 100vh;
+  max-height: 100vh;
+  overflow: hidden;
   display: flex;
   background-color: var(--bg-canvas);
   color: var(--ink-primary);
 }
 
-.mobileTopBar {
+.navMenuBtn {
   display: none;
+  padding: 0.4375rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--border-color);
+  background-color: var(--bg-canvas);
+  color: var(--ink-primary);
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
 }
 
 .mobileBackdrop {
@@ -340,11 +350,160 @@
   padding: 0.625rem 0.5rem;
   border-top: 1px solid var(--border-color);
   display: flex;
-  justify-content: flex-end;
+  flex-direction: column;
+  gap: 0.25rem;
+  flex-shrink: 0;
 }
 
 .sidebarCollapsed .sidebarFooter {
   justify-content: center;
+}
+
+.profileWrapper {
+  position: relative;
+  margin-bottom: 0.25rem;
+}
+
+.userBadge {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.4375rem 0.625rem;
+  border-radius: 0.5rem;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s ease;
+}
+
+.userBadge:hover {
+  border-color: var(--brand-emerald);
+}
+
+.sidebarCollapsed .userBadge {
+  justify-content: center;
+  padding: 0.4375rem;
+}
+
+.userAvatarImg {
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 9999px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.profilePopover {
+  position: absolute;
+  bottom: calc(100% + 0.5rem);
+  left: 0;
+  right: 0;
+  z-index: 40;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-radius: 0.75rem;
+  box-shadow: 0 16px 32px rgba(15, 23, 42, 0.14);
+  padding: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+}
+
+.profileMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.profileSub {
+  font-size: 0.625rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--ink-secondary);
+  word-break: break-all;
+}
+
+.profileSignOutFull {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  padding: 0.4375rem 0.625rem;
+  border-radius: 0.4375rem;
+  border: 1px solid rgba(220, 38, 38, 0.25);
+  background-color: #FEF2F2;
+  color: var(--danger-red);
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.userInfo {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.userAvatar {
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 9999px;
+  background-color: #F0FDFA;
+  border: 1px solid rgba(15, 118, 110, 0.25);
+  color: var(--brand-emerald);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.userText {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.userName {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--ink-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.userEmail {
+  font-size: 0.625rem;
+  color: var(--ink-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.signOutBtn {
+  border: none;
+  background: transparent;
+  padding: 0.25rem;
+  border-radius: 0.375rem;
+  color: var(--ink-secondary);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.signOutBtn:hover {
+  background-color: #FEF2F2;
+  color: var(--danger-red);
 }
 
 .collapseToggleBtn {
@@ -364,7 +523,154 @@
   white-space: nowrap;
 }
 
-.sidebarCollapsed .collapseToggleBtn {
+.sidebarCollapsed .profileWrapper {
+  position: relative;
+  margin-bottom: 0.25rem;
+}
+
+.userBadge {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.4375rem 0.625rem;
+  border-radius: 0.5rem;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s ease;
+}
+
+.userBadge:hover {
+  border-color: var(--brand-emerald);
+}
+
+.sidebarCollapsed .userBadge {
+  justify-content: center;
+  padding: 0.4375rem;
+}
+
+.userAvatarImg {
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 9999px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.profilePopover {
+  position: absolute;
+  bottom: calc(100% + 0.5rem);
+  left: 0;
+  right: 0;
+  z-index: 40;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-radius: 0.75rem;
+  box-shadow: 0 16px 32px rgba(15, 23, 42, 0.14);
+  padding: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+}
+
+.profileMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.profileSub {
+  font-size: 0.625rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--ink-secondary);
+  word-break: break-all;
+}
+
+.profileSignOutFull {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  padding: 0.4375rem 0.625rem;
+  border-radius: 0.4375rem;
+  border: 1px solid rgba(220, 38, 38, 0.25);
+  background-color: #FEF2F2;
+  color: var(--danger-red);
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.userInfo {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.userAvatar {
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 9999px;
+  background-color: #F0FDFA;
+  border: 1px solid rgba(15, 118, 110, 0.25);
+  color: var(--brand-emerald);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.userText {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.userName {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--ink-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.userEmail {
+  font-size: 0.625rem;
+  color: var(--ink-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.signOutBtn {
+  border: none;
+  background: transparent;
+  padding: 0.25rem;
+  border-radius: 0.375rem;
+  color: var(--ink-secondary);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.signOutBtn:hover {
+  background-color: #FEF2F2;
+  color: var(--danger-red);
+}
+
+.collapseToggleBtn {
   justify-content: center;
   padding: 0.5rem;
 }
@@ -384,11 +690,162 @@
   opacity: 1;
 }
 
+.mainColumn {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.topNavbar {
+  height: 3.5rem;
+  flex-shrink: 0;
+  background-color: var(--bg-surface);
+  border-bottom: 1px solid var(--border-color);
+  padding: 0 1.25rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  z-index: 25;
+}
+
+.topNavbarLeft {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.topPageTitle {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--ink-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.topWsPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.25rem 0.625rem;
+  border-radius: 9999px;
+  background-color: #F0FDFA;
+  border: 1px solid rgba(15, 118, 110, 0.22);
+  color: var(--brand-emerald);
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.topNavbarRight {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  flex-shrink: 0;
+}
+
+.topGuideBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.4375rem 0.75rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--border-color);
+  background-color: var(--bg-canvas);
+  color: var(--ink-secondary);
+  font-size: 0.75rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.topGuideBtn:hover {
+  border-color: var(--brand-emerald);
+  color: var(--brand-emerald);
+}
+
+.navProfileWrapper {
+  position: relative;
+}
+
+.navProfileBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.3125rem 0.625rem;
+  border-radius: 9999px;
+  border: 1px solid var(--border-color);
+  background-color: var(--bg-canvas);
+  color: var(--ink-primary);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.navProfileBtn:hover {
+  border-color: var(--brand-emerald);
+  background-color: var(--bg-surface);
+}
+
+.navProfileName {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--ink-primary);
+  max-width: 10rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.navProfilePopover {
+  position: absolute;
+  top: calc(100% + 0.5rem);
+  right: 0;
+  width: 16.5rem;
+  z-index: 45;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-radius: 0.75rem;
+  box-shadow: 0 16px 32px rgba(15, 23, 42, 0.14);
+  padding: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.profileMenuBtn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4375rem 0.625rem;
+  border-radius: 0.4375rem;
+  border: none;
+  background: transparent;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--ink-primary);
+  cursor: pointer;
+  text-align: left;
+}
+
+.profileMenuBtn:hover {
+  background-color: var(--bg-panel);
+  color: var(--brand-emerald);
+}
+
 .mainCanvas {
   flex: 1;
   min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
+  overflow-y: auto;
   background-color: var(--bg-canvas);
 }
 
@@ -397,29 +854,14 @@
     flex-direction: column;
   }
 
-  .mobileTopBar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    height: 3.5rem;
-    padding: 0 1rem;
-    background-color: var(--bg-surface);
-    border-bottom: 1px solid var(--border-color);
-    position: sticky;
-    top: 0;
-    z-index: 35;
+  .navMenuBtn {
+    display: inline-flex;
   }
 
-  .mobileMenuBtn {
-    padding: 0.4375rem;
-    border-radius: 0.5rem;
-    border: 1px solid var(--border-color);
-    background-color: var(--bg-canvas);
-    color: var(--ink-primary);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
+  .topWsPill,
+  .navProfileName,
+  .topGuideLabel {
+    display: none;
   }
 
   .mobileBackdrop {

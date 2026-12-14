@@ -91,6 +91,12 @@ OPIK_API_KEY=
 OPIK_WORKSPACE=
 OPIK_URL_OVERRIDE=
 
+# Authentication (Google Identity Services + Email/Password JWT)
+GOOGLE_CLIENT_ID=
+AUTH_JWT_SECRET=change-this-to-a-long-random-secret
+AUTH_TOKEN_EXPIRE_HOURS=72
+AUTH_REQUIRED=false
+
 UPLOAD_DIR=./uploads
 MAX_UPLOAD_MB=50
 CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
@@ -122,7 +128,9 @@ Interactive API documentation is available at `http://localhost:8000/docs`.
 ```bash
 .venv/bin/pytest -v
 ```
-Tests (24 total) cover:
+Tests (35 total) cover:
+- [test_auth.py](file:///Users/gauravpandey/Documents/FilingLens/Codebase/backend/tests/test_auth.py) — Password hashing, HS256 JWT verification, enforced 401 checks, and cross-user workspace isolation.
+- [test_workspaces.py](file:///Users/gauravpandey/Documents/FilingLens/Codebase/backend/tests/test_workspaces.py) — Workspace schema validation and header/existence checks.
 - [test_calculator.py](file:///Users/gauravpandey/Documents/FilingLens/Codebase/backend/tests/test_calculator.py) — Worked ratio examples, unit normalization, and basis/currency validation.
 - [test_chat_memory.py](file:///Users/gauravpandey/Documents/FilingLens/Codebase/backend/tests/test_chat_memory.py) — Mandatory document selection, 6-turn memory relevance, sliding window, and summarization.
 - [test_chunker.py](file:///Users/gauravpandey/Documents/FilingLens/Codebase/backend/tests/test_chunker.py) — Atomic table preservation and semantic topic-shift splitting.
@@ -142,12 +150,14 @@ cd frontend
 npm install
 ```
 
-### 4.2 API Proxy Configuration
+### 4.2 API Proxy & Google Sign-In Configuration
 By default, [vite.config.js](file:///Users/gauravpandey/Documents/FilingLens/Codebase/frontend/vite.config.js) proxies `/api/*` requests to `http://localhost:8000`.
-If your backend runs on a different host/port, create `frontend/.env`:
+Create `frontend/.env` to set the backend URL and enable direct Google Sign-In:
 ```env
 VITE_API_BASE=http://localhost:8000
+VITE_GOOGLE_CLIENT_ID=your-google-oauth-client-id.apps.googleusercontent.com
 ```
+*(In Google Cloud Console → Credentials → OAuth 2.0 Client ID, add `http://localhost:5173` under **Authorized JavaScript origins**.)*
 
 ### 4.3 Start the Frontend Development Server
 ```bash
@@ -165,8 +175,9 @@ npm run build
 
 ## 5. End-to-End Smoke Test
 
-1. Open `http://localhost:5173` and go to **Documents**.
-2. Drag and drop a financial PDF or XBRL file (set `Company`, `Fiscal Year`, `Basis`, and `Public Filing` toggle as needed).
+1. Open `http://localhost:5173`, explore the **Landing Page**, click **Create Free Account** or **Sign In** (Email/Password or Google), accept the **DisclaimerModal**, and step through or skip the **Platform Guide**.
+2. Create or select an isolated **Workspace** in the sidebar, then go to **Documents**.
+3. Drag and drop a financial PDF or XBRL file (set `Company`, `Fiscal Year`, `Basis`, and `Public Filing` toggle as needed).
 3. Wait for status to transition: `queued` → `parsing` → `chunking` → `embedding` → `ready`.
 4. Switch to **Financial Chatbot**, select the uploaded document, ask a question, and click any citation pill (e.g., `[Note 2.20 · p.13]`) to inspect the source chunk in the **Source Inspector**.
 5. Switch to **Claim Checker**, select a press release/presentation and reference filing, click **Extract Claims**, review/edit claims at the checkpoint, click **Approve & Verify Claims**, and then **Draft Analyst Note** to edit and export `.md`.

@@ -30,7 +30,7 @@ const GUIDE_STEPS = [
       "FilingLens follows a top-to-bottom analyst workflow from document ingestion to exportable notes.",
     highlights: [
       "Use the 5 tabs in the left sidebar to move between Documents, Financial Chatbot, Claim Checker, Ratio Calculator, and Analyst Notes.",
-      "You can collapse the sidebar anytime or reopen this Platform Guide from the bottom-left.",
+      "You can collapse the sidebar anytime or reopen this Platform Guide from the top navbar.",
     ],
     nextHint: "Start by selecting or creating an isolated Workspace.",
   },

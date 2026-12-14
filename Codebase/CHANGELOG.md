@@ -23,11 +23,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - Deterministic Pure Python Ratio Calculator (`app/services/calculator.py`) using `Decimal`.
   - Editable, Markdown-exportable Analyst Notes (`app/services/notes_service.py`) with 3 mandatory follow-up checks on mismatches.
   - **Opik Observability (`app/core/observability.py`):** Full `@opik.track` and `OpikTracer` logging across guardrails, query rewriting, embeddings, retrieval, reranking, QA generation/verification, chat summarization, and LangGraph claim checking.
-  - Backend unit test suite (`backend/tests/`): **24 passing tests**.
+  - Backend unit test suite (`backend/tests/`): **35 passing tests** (including `test_auth.py` and `test_workspaces.py`).
+  - **Authentication & User Isolation:**
+    - `User` entity (`users` table) and `Workspace.owner_id` enforcing strict per-user isolation across all workspaces, documents, chats, claim analyses, and analyst notes.
+    - Direct Google Identity Services ID-token verification (`POST /auth/google`), Email/Password registration & login (`POST /auth/register`, `POST /auth/login`), and account management (`GET /auth/me`, `PATCH /auth/profile`, `POST /auth/password`).
+  - **Multi-Workspace Support:** `Workspace` entity and `/workspaces` CRUD scoped via `X-Workspace-Id` header with automatic default-workspace provisioning and cascade cleanup.
+  - **Calculator & Citation Enhancements:** Metric alias exclusion guards in `parsers.py`, automatic multi-year fiscal detection + deterministic fact priority ranking + `inputs_used` breakdown in `calculator.py`, and human-readable `filename · section · p.X` citations in `claim_checker.py` and `notes_service.py`.
+  - **Claim Checker Resume Guard:** `get_state` checkpoint guard in `claim_checker.py` preventing re-extraction on claim approval.
 - **Frontend (`frontend/`):**
-  - React + Vite JavaScript (`.jsx`) application with pure **CSS Modules (`*.module.css`)**, Light Mode 60-30-10 design tokens (`src/styles/tokens.css`), and centralized Axios service layer (`src/services/`).
-  - Blocking first-load **DisclaimerModal** requiring scroll-to-bottom + checkbox confirmation before accessing the platform.
-  - Collapsible, responsive main navigation sidebar (`Layout`) and Chat Sessions sidebar (`ChatbotView`) with bottom collapse toggles.
-  - Document Library with live 4-stage progress bar (`progress_pct%`), **Retry** button on failed docs, **Skipped Chunks** viewer, and **FactsInspector** slide-over drawer with category pills, formatted numbers, and 1-click copy.
-  - Chatbot with fixed header/input + scrollable thread, animated `"Working on your query"` shimmer, searchable document picker for new chats, auto-naming, pin/rename/delete sessions, document-name citation pills, and full-screen **SourceInspector** drawer rendering Markdown tables, headings, lists, and code.
-  - Frontend unit tests (`frontend/src/test/App.test.jsx`): **5 passing Vitest tests**.
+  - React + Vite JavaScript (`.jsx`) application with pure **CSS Modules (`*.module.css`)**, Light Mode 60-30-10 design tokens (`src/styles/tokens.css`), and centralized Axios service layer (`src/services/`) injecting `Authorization` and `X-Workspace-Id` headers.
+  - **Animated Landing Page (`LandingView`):** Hero with interactive 3-tab product preview (`Cited Q&A`, `Claim Check`, `Ratios`), 6-card capabilities grid, 5-stage RAG pipeline, 4-step workflow, and security/compliance overview.
+  - **Login / Sign-Up (`LoginView`):** Direct Google Sign-In button (`accounts.google.com/gsi/client`) and Email/Password Sign In & Create Account forms.
+  - **Consistent Top Navbar & User Profile (`Layout`, `UserProfileModal`):** Sticky top navbar across all views with active workspace pill, **Platform Guide** trigger, and **User Profile** menu (Edit Profile, Change/Set Password, Sign Out).
+  - **Interactive Spotlight Onboarding Guide (`OnboardingGuide`):** 8-step guided tour with spotlight ring, directional pointer, clickable workflow rail, and Skip Tour option, launched after the enlarged **DisclaimerModal**.
+  - **Universal Delete Confirmation (`ConfirmModal`):** Protects workspace, document, chat session, and analyst note deletions.
+  - **Workspace Switcher, Component-by-Component Claim Checker & Markdown Analyst Notes:** Sidebar workspace manager; 3-step Claim Checker wizard with redesigned Step 1 source/reference panels and citation pills; fixed-frame Analyst Notes with shared `MarkdownContent` Preview/Edit/Split views, inline rename, and confirmed delete.
+  - Frontend unit tests (`frontend/src/test/App.test.jsx`): **10 passing Vitest tests**.

@@ -6,13 +6,23 @@ from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Header, HTT
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.auth import (
+    AuthUser,
+    create_access_token,
+    get_current_user,
+    hash_password,
+    verify_google_id_token,
+    verify_password,
+)
 from app.core.config import settings
 from app.core.database import get_db
-from app.models.entities import AnalystNote, Answer, ChatSession, ClaimAnalysis, Document, FinancialFact, Workspace
+from app.models.entities import AnalystNote, Answer, ChatSession, ClaimAnalysis, Document, FinancialFact, User, Workspace
 from app.schemas import (
     AnalystNoteResponse,
     AskRequest,
     AskResponse,
+    AuthTokenResponse,
+    AuthUserPayload,
     CalculateRequest,
     CalculateResponse,
     ChatSessionCreateRequest,
@@ -24,8 +34,13 @@ from app.schemas import (
     ClaimResumeRequest,
     DocumentResponse,
     FinancialFactResponse,
+    GoogleLoginRequest,
+    LoginRequest,
     NoteCreateRequest,
     NoteUpdateRequest,
+    PasswordChangeRequest,
+    ProfileUpdateRequest,
+    RegisterRequest,
     WorkspaceCreateRequest,
     WorkspaceResponse,
     WorkspaceUpdateRequest,
@@ -42,6 +57,7 @@ router = APIRouter()
 
 async def get_active_workspace_id(
     x_workspace_id: str | None = Header(default=None, alias="X-Workspace-Id"),
+    current_user: AuthUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> UUID:
     if x_workspace_id:
@@ -49,18 +65,32 @@ async def get_active_workspace_id(
             ws_uuid = UUID(x_workspace_id)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail="Invalid X-Workspace-Id header") from exc
-        ws = (await db.execute(select(Workspace).where(Workspace.id == ws_uuid))).scalar_one_or_none()
+        ws = (
+            await db.execute(
+                select(Workspace).where(
+                    Workspace.id == ws_uuid,
+                    Workspace.owner_id == current_user.sub,
+                )
+            )
+        ).scalar_one_or_none()
         if not ws:
             raise HTTPException(status_code=404, detail="Workspace not found")
         return ws.id
 
     default_ws = (
         await db.execute(
-            select(Workspace).order_by(Workspace.is_default.desc(), Workspace.created_at.asc()).limit(1)
+            select(Workspace)
+            .where(Workspace.owner_id == current_user.sub)
+            .order_by(Workspace.is_default.desc(), Workspace.created_at.asc())
+            .limit(1)
         )
     ).scalar_one_or_none()
     if default_ws is None:
-        default_ws = Workspace(name="Default Workspace", is_default=True)
+        default_ws = Workspace(
+            owner_id=current_user.sub,
+            name="Default Workspace",
+            is_default=True,
+        )
         db.add(default_ws)
         await db.commit()
         await db.refresh(default_ws)
@@ -72,15 +102,207 @@ async def health() -> dict[str, str]:
     return {"status": "ok", "service": settings.APP_NAME}
 
 
+@router.get("/auth/me", response_model=AuthUserPayload)
+async def auth_me(
+    current_user: AuthUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    if current_user.auth_enabled:
+        try:
+            uid = UUID(current_user.sub)
+            user = (await db.execute(select(User).where(User.id == uid))).scalar_one_or_none()
+            if user:
+                return AuthUserPayload(
+                    sub=str(user.id),
+                    email=user.email,
+                    name=user.name,
+                    picture=user.picture,
+                    auth_provider=user.auth_provider,
+                    has_password=bool(user.password_hash),
+                    auth_enabled=True,
+                )
+        except ValueError:
+            pass
+    return AuthUserPayload(
+        sub=current_user.sub,
+        email=current_user.email,
+        name=current_user.name,
+        picture=current_user.picture,
+        auth_provider="local",
+        has_password=False,
+        auth_enabled=current_user.auth_enabled,
+    )
+
+
+async def _ensure_default_workspace(db: AsyncSession, owner_id: str) -> None:
+    existing = (
+        await db.execute(select(Workspace.id).where(Workspace.owner_id == owner_id).limit(1))
+    ).scalar_one_or_none()
+    if existing is None:
+        db.add(Workspace(owner_id=owner_id, name="Default Workspace", is_default=True))
+        await db.commit()
+
+
+def _build_token_response(user: User) -> AuthTokenResponse:
+    sub = str(user.id)
+    token = create_access_token(
+        sub=sub,
+        email=user.email,
+        name=user.name,
+        picture=user.picture,
+    )
+    return AuthTokenResponse(
+        access_token=token,
+        user=AuthUserPayload(
+            sub=sub,
+            email=user.email,
+            name=user.name,
+            picture=user.picture,
+            auth_provider=user.auth_provider,
+            has_password=bool(user.password_hash),
+            auth_enabled=True,
+        ),
+    )
+
+
+@router.patch("/auth/profile", response_model=AuthTokenResponse)
+async def update_profile(
+    req: ProfileUpdateRequest,
+    current_user: AuthUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        uid = UUID(current_user.sub)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Profile updates require a signed-in user.") from exc
+
+    user = (await db.execute(select(User).where(User.id == uid))).scalar_one_or_none()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    user.name = req.name.strip()
+    await db.commit()
+    await db.refresh(user)
+    return _build_token_response(user)
+
+
+@router.post("/auth/password")
+async def change_password(
+    req: PasswordChangeRequest,
+    current_user: AuthUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        uid = UUID(current_user.sub)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Password updates require a signed-in user.") from exc
+
+    user = (await db.execute(select(User).where(User.id == uid))).scalar_one_or_none()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    if user.password_hash:
+        if not req.current_password or not verify_password(req.current_password, user.password_hash):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Current password is incorrect.",
+            )
+
+    user.password_hash = hash_password(req.new_password)
+    await db.commit()
+    return {"status": "updated"}
+
+
+@router.post("/auth/register", response_model=AuthTokenResponse, status_code=status.HTTP_201_CREATED)
+async def register_user(req: RegisterRequest, db: AsyncSession = Depends(get_db)):
+    email = req.email.strip().lower()
+    if "@" not in email:
+        raise HTTPException(status_code=422, detail="Please enter a valid email address.")
+
+    existing = (await db.execute(select(User).where(User.email == email))).scalar_one_or_none()
+    if existing:
+        raise HTTPException(status_code=409, detail="An account with this email already exists. Please sign in.")
+
+    user = User(
+        email=email,
+        name=req.name.strip(),
+        password_hash=hash_password(req.password),
+        auth_provider="email",
+    )
+    db.add(user)
+    await db.commit()
+    await db.refresh(user)
+    await _ensure_default_workspace(db, str(user.id))
+    return _build_token_response(user)
+
+
+@router.post("/auth/login", response_model=AuthTokenResponse)
+async def login_user(req: LoginRequest, db: AsyncSession = Depends(get_db)):
+    email = req.email.strip().lower()
+    user = (await db.execute(select(User).where(User.email == email))).scalar_one_or_none()
+    if not user or not verify_password(req.password, user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid email or password.",
+        )
+    await _ensure_default_workspace(db, str(user.id))
+    return _build_token_response(user)
+
+
+@router.post("/auth/google", response_model=AuthTokenResponse)
+async def google_login(req: GoogleLoginRequest, db: AsyncSession = Depends(get_db)):
+    claims = verify_google_id_token(req.credential)
+    google_sub = str(claims["sub"])
+    email = str(claims["email"]).strip().lower()
+    name = str(claims.get("name") or email.split("@")[0])
+    picture = claims.get("picture")
+
+    user = (
+        await db.execute(
+            select(User).where((User.google_sub == google_sub) | (User.email == email))
+        )
+    ).scalar_one_or_none()
+
+    if user is None:
+        user = User(
+            email=email,
+            name=name,
+            picture=picture,
+            auth_provider="google",
+            google_sub=google_sub,
+        )
+        db.add(user)
+    else:
+        user.google_sub = user.google_sub or google_sub
+        if picture:
+            user.picture = picture
+        if not user.name:
+            user.name = name
+
+    await db.commit()
+    await db.refresh(user)
+    await _ensure_default_workspace(db, str(user.id))
+    return _build_token_response(user)
+
+
 @router.get("/workspaces", response_model=list[WorkspaceResponse])
-async def list_workspaces(db: AsyncSession = Depends(get_db)):
+async def list_workspaces(
+    current_user: AuthUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
     rows = (
         await db.execute(
-            select(Workspace).order_by(Workspace.is_default.desc(), Workspace.created_at.asc())
+            select(Workspace)
+            .where(Workspace.owner_id == current_user.sub)
+            .order_by(Workspace.is_default.desc(), Workspace.created_at.asc())
         )
     ).scalars().all()
     if not rows:
-        default_ws = Workspace(name="Default Workspace", is_default=True)
+        default_ws = Workspace(
+            owner_id=current_user.sub,
+            name="Default Workspace",
+            is_default=True,
+        )
         db.add(default_ws)
         await db.commit()
         await db.refresh(default_ws)
@@ -89,8 +311,12 @@ async def list_workspaces(db: AsyncSession = Depends(get_db)):
 
 
 @router.post("/workspaces", response_model=WorkspaceResponse, status_code=status.HTTP_201_CREATED)
-async def create_workspace(req: WorkspaceCreateRequest, db: AsyncSession = Depends(get_db)):
-    ws = Workspace(name=req.name.strip(), is_default=False)
+async def create_workspace(
+    req: WorkspaceCreateRequest,
+    current_user: AuthUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    ws = Workspace(owner_id=current_user.sub, name=req.name.strip(), is_default=False)
     db.add(ws)
     await db.commit()
     await db.refresh(ws)
@@ -101,9 +327,17 @@ async def create_workspace(req: WorkspaceCreateRequest, db: AsyncSession = Depen
 async def update_workspace(
     workspace_id: UUID,
     req: WorkspaceUpdateRequest,
+    current_user: AuthUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    ws = (await db.execute(select(Workspace).where(Workspace.id == workspace_id))).scalar_one_or_none()
+    ws = (
+        await db.execute(
+            select(Workspace).where(
+                Workspace.id == workspace_id,
+                Workspace.owner_id == current_user.sub,
+            )
+        )
+    ).scalar_one_or_none()
     if not ws:
         raise HTTPException(status_code=404, detail="Workspace not found")
     ws.name = req.name.strip()
@@ -113,8 +347,14 @@ async def update_workspace(
 
 
 @router.delete("/workspaces/{workspace_id}")
-async def delete_workspace(workspace_id: UUID, db: AsyncSession = Depends(get_db)):
-    all_ws = (await db.execute(select(Workspace))).scalars().all()
+async def delete_workspace(
+    workspace_id: UUID,
+    current_user: AuthUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    all_ws = (
+        await db.execute(select(Workspace).where(Workspace.owner_id == current_user.sub))
+    ).scalars().all()
     target = next((w for w in all_ws if w.id == workspace_id), None)
     if not target:
         raise HTTPException(status_code=404, detail="Workspace not found")

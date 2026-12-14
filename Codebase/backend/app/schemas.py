@@ -5,6 +5,46 @@ from uuid import UUID
 from pydantic import BaseModel, Field, field_validator
 
 
+class RegisterRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=128)
+    email: str = Field(min_length=3, max_length=255)
+    password: str = Field(min_length=8, max_length=128)
+
+
+class LoginRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=255)
+    password: str = Field(min_length=1, max_length=128)
+
+
+class GoogleLoginRequest(BaseModel):
+    credential: str = Field(min_length=10)
+
+
+class AuthUserPayload(BaseModel):
+    sub: str
+    email: str | None = None
+    name: str | None = None
+    picture: str | None = None
+    auth_provider: str = "email"
+    has_password: bool = True
+    auth_enabled: bool = True
+
+
+class ProfileUpdateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=128)
+
+
+class PasswordChangeRequest(BaseModel):
+    current_password: str | None = None
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class AuthTokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user: AuthUserPayload
+
+
 class WorkspaceCreateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=128)
 
@@ -15,6 +55,7 @@ class WorkspaceUpdateRequest(BaseModel):
 
 class WorkspaceResponse(BaseModel):
     id: UUID
+    owner_id: str = "local-dev-user"
     name: str
     is_default: bool = False
     created_at: datetime

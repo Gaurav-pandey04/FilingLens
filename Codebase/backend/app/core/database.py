@@ -35,7 +35,12 @@ async def init_db() -> None:
         await conn.execute(text("ALTER TABLE document_chunks ADD COLUMN IF NOT EXISTS content_hash VARCHAR(64)"))
         await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_document_chunks_content_hash ON document_chunks (content_hash)"))
 
-        # Workspace isolation columns & indexes
+        # Workspace user-ownership & isolation columns & indexes
+        await conn.execute(
+            text("ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS owner_id VARCHAR(128) NOT NULL DEFAULT 'local-dev-user'")
+        )
+        await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_workspaces_owner_id ON workspaces (owner_id)"))
+
         for tbl in ("documents", "answers", "claim_analyses", "analyst_notes", "chat_sessions"):
             await conn.execute(
                 text(

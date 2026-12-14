@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { WORKSPACE_STORAGE_KEY } from "./services/apiClient";
-import { documentService, workspaceService } from "./services/filingLensService";
+import { setAccessTokenProvider, WORKSPACE_STORAGE_KEY } from "./services/apiClient";
+import { authService, documentService, workspaceService } from "./services/filingLensService";
 import Layout from "./components/Layout/Layout";
 import DisclaimerModal from "./components/DisclaimerModal/DisclaimerModal";
 import OnboardingGuide from "./components/OnboardingGuide/OnboardingGuide";
@@ -9,11 +9,15 @@ import ChatbotView from "./pages/Chatbot/ChatbotView";
 import ClaimCheckerView from "./pages/ClaimChecker/ClaimCheckerView";
 import RatioCalculatorView from "./pages/RatioCalculator/RatioCalculatorView";
 import AnalystNotesView from "./pages/AnalystNotes/AnalystNotesView";
+import LoginView from "./pages/Login/LoginView";
+import LandingView from "./pages/Landing/LandingView";
 
 const DISCLAIMER_KEY = "filinglens_disclaimer_accepted_v1";
 const GUIDE_KEY = "filinglens_guide_completed_v1";
+const AUTH_TOKEN_KEY = "filinglens_auth_token_v1";
+const AUTH_USER_KEY = "filinglens_auth_user_v1";
 
-export default function App() {
+function AppShell({ user = null, onUserUpdated = null, onSignOut = null }) {
   const [disclaimerAccepted, setDisclaimerAccepted] = useState(() => {
     try {
       return localStorage.getItem(DISCLAIMER_KEY) === "true";
@@ -161,6 +165,9 @@ export default function App() {
         onRenameWorkspace={handleRenameWorkspace}
         onDeleteWorkspace={handleDeleteWorkspace}
         onOpenGuide={() => setShowGuide(true)}
+        user={user}
+        onUserUpdated={onUserUpdated}
+        onSignOut={onSignOut}
       >
         {activeTab === "documents" && (
           <DocumentsView
@@ -185,5 +192,151 @@ export default function App() {
         {activeTab === "notes" && <AnalystNotesView key={`notes-${wsKey}`} initialNote={latestNote} />}
       </Layout>
     </>
+  );
+}
+
+export default function App({ initialView = "landing" }) {
+  const [token, setToken] = useState(() => {
+    try {
+      return localStorage.getItem(AUTH_TOKEN_KEY) || "";
+    } catch {
+      return "";
+    }
+  });
+  const [user, setUser] = useState(() => {
+    try {
+      const raw = localStorage.getItem(AUTH_USER_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [view, setView] = useState(() => {
+    if (initialView === "app") return "app";
+    try {
+      return localStorage.getItem(AUTH_TOKEN_KEY) ? "app" : initialView;
+    } catch {
+      return initialView;
+    }
+  });
+  const [loginMode, setLoginMode] = useState("signIn");
+
+  useEffect(() => {
+    if (!token) {
+      setAccessTokenProvider(null);
+      return;
+    }
+    setAccessTokenProvider(() => token);
+    authService
+      .me()
+      .then((me) => {
+        if (me?.sub) {
+          setUser(me);
+          try {
+            localStorage.setItem(AUTH_USER_KEY, JSON.stringify(me));
+          } catch {
+            // ignore
+          }
+        }
+      })
+      .catch((err) => {
+        const msg = (err?.message || "").toLowerCase();
+        if (msg.includes("401") || msg.includes("unauthorized") || msg.includes("invalid") || msg.includes("expired") || msg.includes("authentication required")) {
+          setToken("");
+          setUser(null);
+          setAccessTokenProvider(null);
+          try {
+            localStorage.removeItem(AUTH_TOKEN_KEY);
+            localStorage.removeItem(AUTH_USER_KEY);
+            localStorage.removeItem(WORKSPACE_STORAGE_KEY);
+          } catch {
+            // ignore
+          }
+          setView("landing");
+        }
+      });
+  }, [token]);
+
+  function handleAuthSuccess(res) {
+    const newToken = res?.access_token || "";
+    const newUser = res?.user || null;
+    setToken(newToken);
+    setUser(newUser);
+    setAccessTokenProvider(() => newToken);
+    try {
+      localStorage.setItem(AUTH_TOKEN_KEY, newToken);
+      localStorage.setItem(AUTH_USER_KEY, JSON.stringify(newUser));
+      localStorage.removeItem(WORKSPACE_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+    setView("app");
+  }
+
+  function handleSignOut() {
+    setToken("");
+    setUser(null);
+    setAccessTokenProvider(null);
+    try {
+      localStorage.removeItem(AUTH_TOKEN_KEY);
+      localStorage.removeItem(AUTH_USER_KEY);
+      localStorage.removeItem(WORKSPACE_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+    setView("landing");
+  }
+
+  if (view === "landing") {
+    return (
+      <LandingView
+        onSignIn={() => {
+          setLoginMode("signIn");
+          setView("login");
+        }}
+        onSignUp={() => {
+          setLoginMode("register");
+          setView("login");
+        }}
+      />
+    );
+  }
+
+  if (view === "login") {
+    return (
+      <LoginView
+        initialMode={loginMode}
+        onBack={() => setView("landing")}
+        onAuthSuccess={handleAuthSuccess}
+      />
+    );
+  }
+
+  function handleUserUpdated(res) {
+    if (res?.access_token) {
+      setToken(res.access_token);
+      setAccessTokenProvider(() => res.access_token);
+      try {
+        localStorage.setItem(AUTH_TOKEN_KEY, res.access_token);
+      } catch {
+        // ignore
+      }
+    }
+    if (res?.user) {
+      setUser(res.user);
+      try {
+        localStorage.setItem(AUTH_USER_KEY, JSON.stringify(res.user));
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  return (
+    <AppShell
+      user={user}
+      onUserUpdated={handleUserUpdated}
+      onSignOut={handleSignOut}
+    />
   );
 }

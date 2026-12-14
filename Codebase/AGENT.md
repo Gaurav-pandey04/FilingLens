@@ -14,9 +14,10 @@ This file defines the technical rules and guardrails for AI coding agents and co
   - **10% Accent:** `#0F766E` (primary CTA/active), `#059669` (verified), `#D97706` (warning), `#DC2626` (mismatch/error).
 - **UI/UX Conventions:**
   - `FactsInspector` and `SourceInspector` open as full-screen slide-over drawers (`position: fixed; inset: 0;`).
-  - `SourceInspector` renders Markdown tables, headings, lists, and inline formatting via `MarkdownContent`.
-  - Sidebars collapse from bottom toggle controls and adapt cleanly on mobile (`<= 768px`).
-  - `DisclaimerModal` gates initial platform access until scrolled to the bottom and acknowledged.
+  - `SourceInspector` and `AnalystNotesView` render Markdown tables, headings, lists, and inline formatting via the shared `MarkdownContent` component.
+  - A consistent sticky **Top Navbar** (`Layout`) houses the page title, active workspace pill, **Platform Guide** launcher, and **User Profile** menu (`UserProfileModal`: Edit Profile, Change/Set Password, Sign Out).
+  - Every destructive delete action (workspaces, documents, chats, notes) must be gated behind `ConfirmModal`.
+  - `DisclaimerModal` gates initial platform access after login until scrolled to the bottom and acknowledged, followed by the first-time `OnboardingGuide` spotlight tour.
 - **Backend:** Python 3.11+, FastAPI, Pydantic v2, SQLAlchemy 2.0 (async).
 - **Database:** PostgreSQL 16 (`pgvector/pgvector:pg16`) with `pgvector` + PostgreSQL Full-Text Search.
 - **LLM, Embeddings & Tracing:** NVIDIA NIM OpenAI-compatible endpoints via `langchain-openai` and `langgraph` (`LLM_*`, `EMBEDDING_*`, `INTENT_*`, `REWRITE_*`, `RERANK_*`), traced with **Opik** (`app/core/observability.py`).

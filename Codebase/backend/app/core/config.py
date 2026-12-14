@@ -46,6 +46,12 @@ class Settings(BaseSettings):
     OPIK_PROJECT_NAME: str = "FilingLens"
     OPIK_URL_OVERRIDE: str | None = None
 
+    # Authentication (Google Identity Services + Email/Password JWT)
+    GOOGLE_CLIENT_ID: str | None = None
+    AUTH_JWT_SECRET: str = "filinglens-dev-jwt-secret-change-in-prod"
+    AUTH_TOKEN_EXPIRE_HOURS: int = 72
+    AUTH_REQUIRED: bool = False
+
     @model_validator(mode="after")
     def _resolve_embedding_defaults(self) -> "Settings":
         if not self.EMBEDDING_BASE_URL:

@@ -1,17 +1,25 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import App from "../App.jsx";
 import SourceInspector from "../components/SourceInspector/SourceInspector.jsx";
 import FactsInspector from "../components/FactsInspector/FactsInspector.jsx";
 import DisclaimerModal from "../components/DisclaimerModal/DisclaimerModal.jsx";
 import ConfirmModal from "../components/ConfirmModal/ConfirmModal.jsx";
 import OnboardingGuide from "../components/OnboardingGuide/OnboardingGuide.jsx";
-import { documentService, workspaceService } from "../services/filingLensService.js";
+import UserProfileModal from "../components/UserProfileModal/UserProfileModal.jsx";
+import LoginView from "../pages/Login/LoginView.jsx";
+import { authService, documentService, workspaceService } from "../services/filingLensService.js";
 
 describe("FilingLens Frontend", () => {
   beforeEach(() => {
     localStorage.setItem("filinglens_disclaimer_accepted_v1", "true");
     localStorage.setItem("filinglens_guide_completed_v1", "true");
+    vi.spyOn(authService, "me").mockResolvedValue({
+      sub: "u-1",
+      email: "analyst@firm.com",
+      name: "Analyst",
+      auth_enabled: true,
+    });
     vi.spyOn(workspaceService, "listWorkspaces").mockResolvedValue([
       { id: "ws-1", name: "Default Workspace", is_default: true },
     ]);
@@ -19,9 +27,10 @@ describe("FilingLens Frontend", () => {
   });
 
   it("renders navigation sidebar and compliance notice", () => {
-    render(<App />);
+    render(<App initialView="app" />);
     expect(screen.getByRole("heading", { name: "FilingLens" })).toBeInTheDocument();
-    expect(screen.getByText("Documents")).toBeInTheDocument();
+    expect(screen.queryByText("Verifiable Filing RAG")).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Documents" })).toBeInTheDocument();
     expect(screen.getByText("Financial Chatbot")).toBeInTheDocument();
     expect(screen.getByText("Claim Checker")).toBeInTheDocument();
     expect(screen.getByText("Ratio Calculator")).toBeInTheDocument();
@@ -41,7 +50,7 @@ describe("FilingLens Frontend", () => {
   });
 
   it("switches to Ratio Calculator tab", () => {
-    render(<App />);
+    render(<App initialView="app" />);
     fireEvent.click(screen.getByText("Ratio Calculator"));
     expect(screen.getByText("Deterministic Ratio Calculator")).toBeInTheDocument();
   });
@@ -149,5 +158,128 @@ describe("FilingLens Frontend", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Skip Tour/i }));
     expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders LoginView with Email/Password sign-in and sign-up", async () => {
+    const onAuthSuccess = vi.fn();
+    vi.spyOn(authService, "login").mockResolvedValue({
+      access_token: "tok-1",
+      user: { sub: "u1", email: "analyst@firm.com", name: "Analyst" },
+    });
+    vi.spyOn(authService, "register").mockResolvedValue({
+      access_token: "tok-2",
+      user: { sub: "u2", email: "new@firm.com", name: "New Analyst" },
+    });
+
+    render(<LoginView onAuthSuccess={onAuthSuccess} />);
+
+    expect(screen.getByRole("tab", { name: "Sign In" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Create Account" })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Email address"), {
+      target: { value: "analyst@firm.com" },
+    });
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "StrongPass123!" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Sign In with Email/i }));
+    await waitFor(() =>
+      expect(onAuthSuccess).toHaveBeenCalledWith(
+        expect.objectContaining({ access_token: "tok-1" })
+      )
+    );
+
+    fireEvent.click(screen.getByRole("tab", { name: "Create Account" }));
+    fireEvent.change(screen.getByLabelText("Full name"), {
+      target: { value: "New Analyst" },
+    });
+    fireEvent.change(screen.getByLabelText("Email address"), {
+      target: { value: "new@firm.com" },
+    });
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "StrongPass123!" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Create Account with Email/i }));
+    await waitFor(() =>
+      expect(onAuthSuccess).toHaveBeenCalledWith(
+        expect.objectContaining({ access_token: "tok-2" })
+      )
+    );
+  });
+
+  it("shows LandingPage first, then LoginView, then DisclaimerModal after login", async () => {
+    localStorage.removeItem("filinglens_disclaimer_accepted_v1");
+    localStorage.removeItem("filinglens_guide_completed_v1");
+    localStorage.removeItem("filinglens_auth_token_v1");
+    vi.spyOn(authService, "register").mockResolvedValue({
+      access_token: "tok-3",
+      user: { sub: "u3", email: "fresh@firm.com", name: "Fresh User" },
+    });
+
+    render(<App />);
+
+    expect(screen.getByText(/Analyze Financial Filings With/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Create Free Account/i }));
+
+    expect(screen.getByRole("button", { name: /Back to home/i })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Full name"), {
+      target: { value: "Fresh User" },
+    });
+    fireEvent.change(screen.getByLabelText("Email address"), {
+      target: { value: "fresh@firm.com" },
+    });
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "StrongPass123!" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Create Account with Email/i }));
+
+    expect(
+      await screen.findByText(/FilingLens Disclaimer & Compliance Notice/i)
+    ).toBeInTheDocument();
+  });
+
+  it("renders UserProfileModal with Edit Profile, Password, and Sign Out", async () => {
+    const onUserUpdated = vi.fn();
+    const onSignOut = vi.fn();
+    vi.spyOn(authService, "updateProfile").mockResolvedValue({
+      access_token: "tok-updated",
+      user: {
+        sub: "u1",
+        email: "analyst@firm.com",
+        name: "Gaurav Pandey",
+        has_password: true,
+        auth_provider: "email",
+      },
+    });
+
+    render(
+      <UserProfileModal
+        open={true}
+        initialTab="profile"
+        user={{
+          sub: "u1",
+          email: "analyst@firm.com",
+          name: "Old Name",
+          has_password: true,
+          auth_provider: "email",
+        }}
+        activeWorkspaceName="Default Workspace"
+        onUserUpdated={onUserUpdated}
+        onSignOut={onSignOut}
+        onClose={() => {}}
+      />
+    );
+
+    fireEvent.change(screen.getByLabelText("Display Name"), {
+      target: { value: "Gaurav Pandey" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Save Profile/i }));
+    await waitFor(() => expect(onUserUpdated).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(screen.getByRole("tab", { name: /Password/i }));
+    expect(screen.getByLabelText("Current Password")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Sign Out/i }));
+    expect(onSignOut).toHaveBeenCalledTimes(1);
   });
 });

@@ -6,7 +6,8 @@ FilingLens separates document ingestion, multi-stage hybrid retrieval & rerankin
 
 ```mermaid
 flowchart LR
-    UI["React + Vite (JSX + CSS Modules + Axios)"] -->|REST / JSON| API["FastAPI Backend"]
+    UI["React + Vite (JSX + CSS Modules + Axios)"] -->|Bearer JWT + X-Workspace-Id| API["FastAPI Backend"]
+    API --> Auth["Auth (Google JWKS + PBKDF2/HS256 JWT) & Workspaces"]
     API --> Ingestion["Docling/XBRL + PII Masker + Semantic Chunker + SHA-256 Cache"]
     API --> RAG["Guardrails + Rewriter + Hybrid RRF + Neural Reranker + Verifier"]
     API --> Memory["Chat Memory (6-Turn + Rolling Summary + Sliding Window)"]
@@ -24,6 +25,7 @@ flowchart LR
     Memory -->|ChatOpenAI| NIM
     Graph -->|ChatOpenAI| NIM
     API -->|OpikTracer / opik.track| Opik["Opik Observability"]
+    Auth --> DB
 ```
 
 ---
@@ -65,17 +67,19 @@ flowchart LR
 
 ## 3. LangGraph Claim Checker, Deterministic Calculator & Analyst Notes
 
-- **LangGraph Claim Checker (`POST /claims/analyse` + `/resume`):** Stateful workflow with 1 HITL `interrupt()` checkpoint and 2 decision branches (`verify` / `cancel`).
-- **Deterministic Ratio Calculator (`POST /calculate`):** Pure Python (`Decimal`) calculations reading `FinancialFact` rows with strict `basis`/`currency` checks and `crore`/`lakh`/`million` normalization.
-- **Analyst Notes (`POST /notes`):** Editable Markdown notes automatically appending the 3 mandatory follow-up checks whenever any claim has verdict `does not match`.
+- **LangGraph Claim Checker (`POST /claims/analyse` + `/resume`):** Stateful 3-step workflow with 1 HITL `interrupt()` checkpoint (guarded by `get_state` to prevent re-extraction on resume) and 2 decision branches (`verify` / `cancel`), producing `filename · section · p.X` citation labels.
+- **Deterministic Ratio Calculator (`POST /calculate`):** Pure Python (`Decimal`) calculations reading `FinancialFact` rows with strict `basis`/`currency` checks, `crore`/`lakh`/`million` normalization, automatic fiscal-year & prior-year detection, deterministic fact priority scoring, and `inputs_used` / `resolved_metrics` output.
+- **Analyst Notes (`POST /notes`, `PUT /notes/{id}`, `DELETE /notes/{id}`):** Editable Markdown notes resolving chunk citations to `filename · section · p.X` and automatically appending the 3 mandatory follow-up checks whenever any claim has verdict `does not match`.
 
 ---
 
 ## 4. Core Data Entities
 
-- `Document`: Upload metadata, `file_hash`, ingestion status, `progress_pct`, `progress_message`, `skipped_chunks`, OCR flags, company/fiscal metadata.
+- `User`: Authenticated user (`email`, `name`, `picture`, `password_hash`, `auth_provider`, `google_sub`).
+- `Workspace`: Per-user isolated workspace (`owner_id`, `name`, `is_default`).
+- `Document`: Upload metadata scoped to `workspace_id`, `file_hash`, ingestion status, `progress_pct`, `progress_message`, `skipped_chunks`, OCR flags, company/fiscal metadata.
 - `DocumentChunk`: Chunk text, `content_hash`, structural metadata, `pgvector` embedding (`Vector(2048)`), `tsvector` FTS index.
-- `FinancialFact`: Normalized numeric line items extracted from tables and XBRL.
-- `ChatSession` & `ChatMessage`: Persistent chat sessions (`id`, `title`, `document_ids`, `is_pinned`, `summary`, `summary_through_index`) and ordered messages (`role`, `content`, `response_json`).
-- `Answer`: Chatbot audit log (`model`, `prompt_version`, `tokens`, `cost`, `latency_ms`, `retrieved_chunks`, `response_json`).
-- `ClaimAnalysis` & `AnalystNote`: LangGraph claim verification state and Markdown analyst notes.
+- `FinancialFact`: Normalized numeric line items extracted from tables and XBRL (with exclusion guards against sub-item collisions).
+- `ChatSession` & `ChatMessage`: Workspace-scoped persistent chat sessions (`id`, `workspace_id`, `title`, `document_ids`, `is_pinned`, `summary`, `summary_through_index`) and ordered messages (`role`, `content`, `response_json`).
+- `Answer`: Workspace-scoped chatbot audit log (`model`, `prompt_version`, `tokens`, `cost`, `latency_ms`, `retrieved_chunks`, `response_json`).
+- `ClaimAnalysis` & `AnalystNote`: Workspace-scoped LangGraph claim verification state and Markdown analyst notes.

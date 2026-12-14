@@ -34,14 +34,17 @@ All uploaded documents pass through deterministic local regex PII scrubbing (`ap
 
 ---
 
-## 4. Complete Data Deletion (`DELETE /uploads/{id}`)
+## 4. Authentication, User Isolation & Confirmed Deletion
 
-Deleting an uploaded document performs a full cascade erasure of:
-1. The raw uploaded file on disk.
-2. All `DocumentChunk` rows and `pgvector` embeddings.
-3. All extracted `FinancialFact` rows.
-4. All associated `ClaimAnalysis` and `AnalystNote` records.
-5. Any `Answer` audit traces referencing the deleted upload.
+- **Authentication & Authorization (`app/core/auth.py`):**
+  - Supports **Google Identity Services** (verifying Google ID tokens against Google's JWKS `https://www.googleapis.com/oauth2/v3/certs` and `GOOGLE_CLIENT_ID`) and **Email & Password** (`pbkdf2_hmac` SHA-256 with 200,000 iterations + per-user random salt, issuing HS256 JWTs signed with `AUTH_JWT_SECRET`).
+  - When `AUTH_REQUIRED=true` or `GOOGLE_CLIENT_ID` is configured, all workspace, document, chat, claim, ratio, and note endpoints require a valid `Authorization: Bearer <token>`.
+- **Strict User & Workspace Isolation:**
+  - Every `Workspace` is bound to `owner_id` (`current_user.sub`), and every `Document`, `ChatSession`, `Answer`, `ClaimAnalysis`, and `AnalystNote` is scoped to `workspace_id`. Cross-user or cross-workspace resource access returns `404`.
+- **Universal Delete Confirmation:**
+  - Every destructive deletion in the UI (workspaces, documents, chat sessions, analyst notes) requires explicit confirmation via `ConfirmModal`.
+- **Complete Data Deletion (`DELETE /uploads/{id}`, `DELETE /workspaces/{workspace_id}`):**
+  - Deleting an uploaded document (or an entire workspace) performs a full cascade erasure of raw files on disk, `DocumentChunk` rows and `pgvector` embeddings, `FinancialFact` rows, `ClaimAnalysis` / `AnalystNote` records, and `Answer` audit traces.
 
 ---
 
@@ -54,5 +57,5 @@ Deleting an uploaded document performs a full cascade erasure of:
 
 ## 6. Secrets & Configuration
 
-- Never commit `.env` files, `LLM_API_KEY`, `EMBEDDING_API_KEY`, `OPIK_API_KEY`, or database credentials to version control.
+- Never commit `.env` files, `LLM_API_KEY`, `EMBEDDING_API_KEY`, `OPIK_API_KEY`, `AUTH_JWT_SECRET`, or database credentials to version control.
 - Use `.env.example` as a template for local deployments.

@@ -4,6 +4,7 @@ import pytest
 from fastapi import HTTPException
 
 from app.api.routes import get_active_workspace_id
+from app.core.auth import AuthUser
 from app.schemas import WorkspaceCreateRequest, WorkspaceUpdateRequest
 
 
@@ -36,5 +37,9 @@ async def test_get_active_workspace_id_returns_404_for_missing_workspace():
             return _FakeResult()
 
     with pytest.raises(HTTPException) as exc:
-        await get_active_workspace_id(x_workspace_id=str(uuid4()), db=_FakeDB())  # type: ignore[arg-type]
+        await get_active_workspace_id(
+            x_workspace_id=str(uuid4()),
+            current_user=AuthUser(sub="local-dev-user"),
+            db=_FakeDB(),  # type: ignore[arg-type]
+        )
     assert exc.value.status_code == 404

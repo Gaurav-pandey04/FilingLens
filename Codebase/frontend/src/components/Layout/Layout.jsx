@@ -16,8 +16,12 @@ import {
   Trash2,
   Check,
   HelpCircle,
+  LogOut,
+  User as UserIcon,
+  Lock,
 } from "lucide-react";
 import ConfirmModal from "../ConfirmModal/ConfirmModal";
+import UserProfileModal from "../UserProfileModal/UserProfileModal";
 import styles from "./Layout.module.css";
 
 const NAV_ITEMS = [
@@ -38,6 +42,9 @@ export default function Layout({
   onRenameWorkspace,
   onDeleteWorkspace,
   onOpenGuide,
+  user,
+  onUserUpdated,
+  onSignOut,
   children,
 }) {
   const [collapsed, setCollapsed] = useState(false);
@@ -48,6 +55,8 @@ export default function Layout({
   const [editingWsName, setEditingWsName] = useState("");
   const [wsToDelete, setWsToDelete] = useState(null);
   const [deletingWs, setDeletingWs] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [profileModalTab, setProfileModalTab] = useState(null); // null | "profile" | "password"
 
   const activeWorkspace =
     workspaces.find((w) => w.id === activeWorkspaceId) || workspaces[0] || null;
@@ -69,22 +78,6 @@ export default function Layout({
 
   return (
     <div className={styles.shell}>
-      {/* Mobile Top Header */}
-      <header className={styles.mobileTopBar}>
-        <div className={styles.brandRow}>
-          <div className={styles.brandLogo}>FL</div>
-          <span className={styles.brandTitle}>FilingLens</span>
-        </div>
-        <button
-          type="button"
-          onClick={() => setMobileOpen((prev) => !prev)}
-          aria-label={mobileOpen ? "Close navigation menu" : "Open navigation menu"}
-          className={styles.mobileMenuBtn}
-        >
-          {mobileOpen ? <X className={styles.navIcon} /> : <Menu className={styles.navIcon} />}
-        </button>
-      </header>
-
       {mobileOpen && (
         <div
           className={styles.mobileBackdrop}
@@ -94,9 +87,8 @@ export default function Layout({
       )}
 
       <aside
-        className={`${styles.sidebar} ${collapsed ? styles.sidebarCollapsed : ""} ${
-          mobileOpen ? styles.sidebarMobileOpen : ""
-        }`}
+        className={`${styles.sidebar} ${collapsed ? styles.sidebarCollapsed : ""} ${mobileOpen ? styles.sidebarMobileOpen : ""
+          }`}
       >
         <div className={styles.brandHeader}>
           <div className={styles.brandRow}>
@@ -104,7 +96,6 @@ export default function Layout({
             {showLabels && (
               <div>
                 <h1 className={styles.brandTitle}>FilingLens</h1>
-                <p className={styles.brandSubtitle}>Verifiable Filing RAG</p>
               </div>
             )}
           </div>
@@ -133,9 +124,8 @@ export default function Layout({
                 }
               }}
               title={activeWorkspace?.name || "Workspace"}
-              className={`${styles.workspaceTrigger} ${
-                !showLabels ? styles.workspaceTriggerCollapsed : ""
-              }`}
+              className={`${styles.workspaceTrigger} ${!showLabels ? styles.workspaceTriggerCollapsed : ""
+                }`}
             >
               <span className={styles.workspaceTriggerLeft}>
                 <Layers className={styles.wsIconXs} style={{ color: "var(--brand-emerald)" }} />
@@ -199,9 +189,8 @@ export default function Layout({
                     return (
                       <div
                         key={ws.id}
-                        className={`${styles.workspaceRow} ${
-                          isActive ? styles.workspaceRowActive : ""
-                        }`}
+                        className={`${styles.workspaceRow} ${isActive ? styles.workspaceRowActive : ""
+                          }`}
                       >
                         <button
                           type="button"
@@ -209,9 +198,8 @@ export default function Layout({
                             onSelectWorkspace?.(ws.id);
                             setWsOpen(false);
                           }}
-                          className={`${styles.workspaceSelectBtn} ${
-                            isActive ? styles.workspaceSelectBtnActive : ""
-                          }`}
+                          className={`${styles.workspaceSelectBtn} ${isActive ? styles.workspaceSelectBtnActive : ""
+                            }`}
                         >
                           <span className={styles.workspaceLabel}>{ws.name}</span>
                         </button>
@@ -283,9 +271,8 @@ export default function Layout({
                 title={item.label}
                 data-tour={`nav-${item.id}`}
                 onClick={() => handleSelectTab(item.id)}
-                className={`${styles.navButton} ${
-                  !showLabels ? styles.navButtonCollapsed : ""
-                } ${active ? styles.navButtonActive : ""}`}
+                className={`${styles.navButton} ${!showLabels ? styles.navButtonCollapsed : ""
+                  } ${active ? styles.navButtonActive : ""}`}
               >
                 <Icon className={styles.navIcon} />
                 {showLabels && <span>{item.label}</span>}
@@ -295,18 +282,6 @@ export default function Layout({
         </nav>
 
         <div className={styles.sidebarFooter}>
-          {onOpenGuide && (
-            <button
-              type="button"
-              onClick={onOpenGuide}
-              aria-label="Open platform guide"
-              title="Platform Guide"
-              className={styles.collapseToggleBtn}
-            >
-              <HelpCircle className={styles.navIcon} />
-              {showLabels && <span className={styles.collapseLabel}>Platform Guide</span>}
-            </button>
-          )}
           <button
             type="button"
             onClick={() => setCollapsed((prev) => !prev)}
@@ -326,7 +301,124 @@ export default function Layout({
         </div>
       </aside>
 
-      <main className={styles.mainCanvas}>{children}</main>
+      <div className={styles.mainColumn}>
+        <header className={styles.topNavbar}>
+          <div className={styles.topNavbarLeft}>
+            <button
+              type="button"
+              onClick={() => setMobileOpen((prev) => !prev)}
+              aria-label={mobileOpen ? "Close navigation menu" : "Open navigation menu"}
+              className={styles.navMenuBtn}
+            >
+              {mobileOpen ? <X className={styles.navIcon} /> : <Menu className={styles.navIcon} />}
+            </button>
+            <h2 className={styles.topPageTitle}>
+              {NAV_ITEMS.find((n) => n.id === activeTab)?.label || "FilingLens"}
+            </h2>
+            {activeWorkspace && (
+              <span className={styles.topWsPill}>
+                <Layers className={styles.wsIconXs} />
+                <span>{activeWorkspace.name}</span>
+              </span>
+            )}
+          </div>
+
+          <div className={styles.topNavbarRight}>
+            {onOpenGuide && (
+              <button
+                type="button"
+                onClick={onOpenGuide}
+                aria-label="Open platform guide"
+                title="Platform Guide"
+                className={styles.topGuideBtn}
+              >
+                <HelpCircle className={styles.wsIconXs} />
+                <span className={styles.topGuideLabel}>Platform Guide</span>
+              </button>
+            )}
+
+            {(user || onSignOut) && (
+              <div className={styles.navProfileWrapper}>
+                <button
+                  type="button"
+                  onClick={() => setProfileOpen((p) => !p)}
+                  aria-label="User profile menu"
+                  className={styles.navProfileBtn}
+                >
+                  {user?.picture ? (
+                    <img
+                      src={user.picture}
+                      alt={user.name || "User"}
+                      className={styles.userAvatarImg}
+                    />
+                  ) : (
+                    <span className={styles.userAvatar}>
+                      {(user?.name || user?.email || "U").slice(0, 1).toUpperCase()}
+                    </span>
+                  )}
+                  <span className={styles.navProfileName}>
+                    {user?.name || user?.email || "Account"}
+                  </span>
+                  <ChevronDown className={styles.wsIconXs} />
+                </button>
+
+                {profileOpen && (
+                  <div className={styles.navProfilePopover} role="dialog" aria-label="User profile">
+                    <div className={styles.profileMeta}>
+                      <span className={styles.userName}>
+                        {user?.name || user?.email || "Signed-in User"}
+                      </span>
+                      {user?.email && <span className={styles.userEmail}>{user.email}</span>}
+                      {activeWorkspace && (
+                        <span className={styles.userEmail}>
+                          Workspace: {activeWorkspace.name}
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProfileOpen(false);
+                        setProfileModalTab("profile");
+                      }}
+                      className={styles.profileMenuBtn}
+                    >
+                      <UserIcon className={styles.wsIconXs} />
+                      Edit Profile
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProfileOpen(false);
+                        setProfileModalTab("password");
+                      }}
+                      className={styles.profileMenuBtn}
+                    >
+                      <Lock className={styles.wsIconXs} />
+                      {user?.has_password === false ? "Set Password" : "Change Password"}
+                    </button>
+                    {onSignOut && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setProfileOpen(false);
+                          onSignOut();
+                        }}
+                        className={styles.profileSignOutFull}
+                      >
+                        <LogOut className={styles.wsIconXs} />
+                        Sign Out
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </header>
+
+        <main className={styles.mainCanvas}>{children}</main>
+      </div>
 
       <ConfirmModal
         open={Boolean(wsToDelete)}
@@ -347,6 +439,16 @@ export default function Layout({
             setDeletingWs(false);
           }
         }}
+      />
+
+      <UserProfileModal
+        open={Boolean(profileModalTab)}
+        initialTab={profileModalTab || "profile"}
+        user={user}
+        activeWorkspaceName={activeWorkspace?.name || ""}
+        onUserUpdated={onUserUpdated}
+        onSignOut={onSignOut}
+        onClose={() => setProfileModalTab(null)}
       />
     </div>
   );

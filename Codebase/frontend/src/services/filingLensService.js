@@ -1,5 +1,14 @@
 import apiClient from "./apiClient";
 
+export const authService = {
+  register: (payload) => apiClient.post("/auth/register", payload),
+  login: (payload) => apiClient.post("/auth/login", payload),
+  googleLogin: (payload) => apiClient.post("/auth/google", payload),
+  me: () => apiClient.get("/auth/me"),
+  updateProfile: (payload) => apiClient.patch("/auth/profile", payload),
+  changePassword: (payload) => apiClient.post("/auth/password", payload),
+};
+
 export const workspaceService = {
   listWorkspaces: () => apiClient.get("/workspaces"),
   createWorkspace: (payload) => apiClient.post("/workspaces", payload),
