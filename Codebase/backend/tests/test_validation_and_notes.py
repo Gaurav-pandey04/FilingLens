@@ -4,6 +4,7 @@ import pytest
 from fastapi import HTTPException
 from pypdf import PdfWriter
 
+from app.schemas import ClaimResumeRequest, ExtractedClaim
 from app.services.notes_service import MANDATORY_MISMATCH_CHECKS, build_analyst_note_markdown
 from app.services.qa_service import is_out_of_scope_query
 from app.services.validation import validate_upload
@@ -69,3 +70,22 @@ def test_analyst_note_appends_mandatory_checks_on_mismatch():
     assert "Mandatory Follow-up Checks" in md
     assert "Not investment advice" in md
     assert cited == ["c_0012"]
+
+
+def test_extracted_claim_coerces_numeric_and_null_fields():
+    req = ClaimResumeRequest(
+        action="verify",
+        claims=[
+            ExtractedClaim(
+                claim_id=None,
+                metric="Revenue",
+                period=None,
+                basis=None,
+                stated_value=524105,
+                unit=None,
+            )
+        ],
+    )
+    assert req.claims[0].stated_value == "524105"
+    assert req.claims[0].basis == "consolidated"
+    assert req.claims[0].unit == "INR crore"

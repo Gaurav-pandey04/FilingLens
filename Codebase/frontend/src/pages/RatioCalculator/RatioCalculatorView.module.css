@@ -138,6 +138,67 @@
   color: var(--danger-red);
 }
 
+.actionsRow {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.secondaryBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.5rem 0.875rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--border-color);
+  background-color: var(--bg-surface);
+  color: var(--ink-primary);
+  font-size: 0.875rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.infoBanner {
+  padding: 0.625rem 0.875rem;
+  border-radius: 0.5rem;
+  background-color: var(--bg-panel);
+  border: 1px solid var(--border-color);
+  font-size: 0.75rem;
+  color: var(--ink-secondary);
+}
+
+.inputsUsed {
+  margin-top: 0.25rem;
+  padding-top: 0.5rem;
+  border-top: 1px dashed var(--border-color);
+  display: flex;
+  flex-direction: column;
+  gap: 0.1875rem;
+  font-size: 0.75rem;
+  color: var(--ink-secondary);
+}
+
+.inputLine {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.inputKey {
+  text-transform: capitalize;
+  color: var(--ink-secondary);
+}
+
+.inputVal {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--ink-primary);
+}
+
+.ratioValueUnavailable {
+  color: var(--ink-secondary);
+}
+
 .iconSm {
   width: 1rem;
   height: 1rem;

@@ -30,6 +30,7 @@ async def init_db() -> None:
         await conn.execute(text("ALTER TABLE documents ADD COLUMN IF NOT EXISTS progress_message VARCHAR(255)"))
         await conn.execute(text("ALTER TABLE documents ADD COLUMN IF NOT EXISTS skipped_chunks JSONB NOT NULL DEFAULT '[]'::jsonb"))
         await conn.execute(text("ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS is_pinned BOOLEAN NOT NULL DEFAULT FALSE"))
+        await conn.execute(text("ALTER TABLE claim_analyses ALTER COLUMN document_id DROP NOT NULL"))
         await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_documents_file_hash ON documents (file_hash)"))
         await conn.execute(text("ALTER TABLE document_chunks ADD COLUMN IF NOT EXISTS content_hash VARCHAR(64)"))
         await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_document_chunks_content_hash ON document_chunks (content_hash)"))

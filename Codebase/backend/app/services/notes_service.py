@@ -3,7 +3,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.entities import AnalystNote, ClaimAnalysis
+from app.models.entities import AnalystNote, ClaimAnalysis, Document, DocumentChunk
 
 MANDATORY_MISMATCH_CHECKS = [
     "Basis & Currency Alignment Check: Verify whether the press release and reference filing use the same accounting basis (consolidated vs. standalone) and currency/unit (INR crore, lakh, million).",
@@ -12,10 +12,17 @@ MANDATORY_MISMATCH_CHECKS = [
 ]
 
 
+def _format_citation_label(cid: str, citation_map: dict[str, str] | None) -> str:
+    if citation_map and cid in citation_map:
+        return citation_map[cid]
+    return cid
+
+
 def build_analyst_note_markdown(
     *,
     title: str,
     verified_claims: list[dict],
+    citation_map: dict[str, str] | None = None,
 ) -> tuple[str, list[str], list[str]]:
     """Build an editable Markdown analyst note from verified claims.
 
@@ -39,7 +46,8 @@ def build_analyst_note_markdown(
         for cid in cids:
             if cid not in cited_ids:
                 cited_ids.append(cid)
-        cite_str = ", ".join(f"`{cid}`" for cid in cids) if cids else "—"
+        cite_labels = [_format_citation_label(cid, citation_map) for cid in cids]
+        cite_str = "; ".join(cite_labels) if cite_labels else "—"
         lines.append(
             f"| {c.get('metric', '')} | {c.get('period', '')} | {c.get('basis', '')} | "
             f"{c.get('stated_value', '')} {c.get('unit', '')} | **{c.get('verdict', '')}** | "
@@ -49,7 +57,8 @@ def build_analyst_note_markdown(
     lines.extend(["", "## Detailed Findings", ""])
     for c in verified_claims:
         cids = c.get("chunk_ids", []) or []
-        cite_str = f" (Sources: {', '.join(cids)})" if cids else ""
+        cite_labels = [_format_citation_label(cid, citation_map) for cid in cids]
+        cite_str = f" (Sources: {'; '.join(cite_labels)})" if cite_labels else ""
         lines.append(f"- **{c.get('metric', '')} ({c.get('period', '')}):** {c.get('explanation', '')}{cite_str}")
 
     follow_ups: list[str] = []
@@ -75,10 +84,39 @@ async def create_analyst_note(
     if not analysis:
         raise ValueError("ClaimAnalysis not found")
 
+    verified_claims = analysis.verified_claims or []
+    all_cids = {
+        cid
+        for c in verified_claims
+        for cid in (c.get("chunk_ids") or [])
+    }
+    citation_map: dict[str, str] = {}
+    for c in verified_claims:
+        for cit in c.get("citations") or []:
+            if isinstance(cit, dict) and cit.get("chunk_id") and cit.get("label"):
+                citation_map[cit["chunk_id"]] = cit["label"]
+
+    missing_cids = [cid for cid in all_cids if cid not in citation_map]
+    if missing_cids:
+        rows = (
+            await db.execute(
+                select(DocumentChunk, Document.filename)
+                .join(Document, Document.id == DocumentChunk.document_id)
+                .where(DocumentChunk.chunk_code.in_(missing_cids))
+            )
+        ).all()
+        for chunk, filename in rows:
+            p_from = chunk.page_from or 1
+            p_to = chunk.page_to or p_from
+            page_str = f"p.{p_from}" if p_from == p_to else f"p.{p_from}-{p_to}"
+            sec = chunk.section or "General"
+            citation_map[chunk.chunk_code] = f"{filename} · {sec} · {page_str}"
+
     note_title = title or f"Analyst Verification Note ({str(analysis.id)[:8]})"
     md, follow_ups, cited_ids = build_analyst_note_markdown(
         title=note_title,
-        verified_claims=analysis.verified_claims or [],
+        verified_claims=verified_claims,
+        citation_map=citation_map,
     )
 
     note = AnalystNote(

@@ -1,8 +1,11 @@
+from types import SimpleNamespace
+
 import pytest
 from fastapi import HTTPException
 
 from app.schemas import MetricInput
-from app.services.calculator import compute_ratios_from_inputs
+from app.services.calculator import _select_best_facts, compute_ratios_from_inputs
+from app.services.parsers import normalize_metric_name
 
 
 def test_operating_margin_worked_example():
@@ -120,3 +123,34 @@ def test_basis_and_currency_mismatch_raises():
             target_unit="INR crore",
         )
     assert exc_curr.value.status_code == 422
+
+
+def test_normalize_metric_name_excludes_sub_items():
+    assert normalize_metric_name("Current Assets") == "current_assets"
+    assert normalize_metric_name("Other Current Assets") is None
+    assert normalize_metric_name("Noncurrent Assets") == "non_current_assets"
+    assert normalize_metric_name("Other Noncurrent Assets") is None
+    assert normalize_metric_name("Deferred Revenue") is None
+    assert normalize_metric_name("Revenue from Operations") == "revenue"
+    assert normalize_metric_name("Proceeds from Borrowings") is None
+    assert normalize_metric_name("Total Borrowings") == "total_debt"
+
+
+def test_select_best_facts_prefers_totals_and_earlier_pages():
+    rows = [
+        SimpleNamespace(
+            normalized_metric="current_assets",
+            metric_name="Other Current Assets",
+            value=500.0,
+            page=120,
+        ),
+        SimpleNamespace(
+            normalized_metric="current_assets",
+            metric_name="Total Current Assets",
+            value=4500.0,
+            page=42,
+        ),
+    ]
+    best = _select_best_facts(rows)
+    assert best["current_assets"].metric_name == "Total Current Assets"
+    assert best["current_assets"].value == 4500.0

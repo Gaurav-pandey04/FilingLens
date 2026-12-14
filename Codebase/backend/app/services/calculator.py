@@ -57,6 +57,12 @@ def _round_dec(val: Decimal, places: int = 2) -> float:
     return float(val.quantize(q, rounding=ROUND_HALF_UP))
 
 
+def _fmt_input(val: Decimal | None, target_unit: str) -> str:
+    if val is None:
+        return "missing"
+    return f"{_round_dec(val, 2):,.2f} {target_unit}"
+
+
 def compute_ratios_from_inputs(
     metrics: dict[str, MetricInput],
     *,
@@ -74,12 +80,22 @@ def compute_ratios_from_inputs(
             return None
         return normalize_to_target_unit(item.value, item.unit, target_unit)
 
+    resolved_metrics: dict[str, float] = {}
+    for key in metrics:
+        norm_val = get_norm(key)
+        if norm_val is not None:
+            resolved_metrics[key] = _round_dec(norm_val, 2)
+
     results: list[RatioResult] = []
 
     for ratio_name in ratios:
         if ratio_name == "operating_margin":
             op_profit = get_norm("operating_profit")
             rev = get_norm("revenue")
+            inputs = {
+                "operating_profit": _fmt_input(op_profit, target_unit),
+                "revenue": _fmt_input(rev, target_unit),
+            }
             if op_profit is None or rev is None or rev == 0:
                 results.append(
                     RatioResult(
@@ -90,6 +106,7 @@ def compute_ratios_from_inputs(
                         basis=basis,
                         currency=currency,
                         note="Requires non-zero revenue and operating_profit.",
+                        inputs_used=inputs,
                     )
                 )
             else:
@@ -102,12 +119,17 @@ def compute_ratios_from_inputs(
                         formula="operating_profit / revenue * 100",
                         basis=basis,
                         currency=currency,
+                        inputs_used=inputs,
                     )
                 )
 
         elif ratio_name == "yoy_growth":
             curr = get_norm("revenue")
             prev = get_norm("previous_revenue")
+            inputs = {
+                "revenue": _fmt_input(curr, target_unit),
+                "previous_revenue": _fmt_input(prev, target_unit),
+            }
             if curr is None or prev is None:
                 results.append(
                     RatioResult(
@@ -118,6 +140,7 @@ def compute_ratios_from_inputs(
                         basis=basis,
                         currency=currency,
                         note="Requires revenue and previous_revenue.",
+                        inputs_used=inputs,
                     )
                 )
             elif prev <= 0:
@@ -130,6 +153,7 @@ def compute_ratios_from_inputs(
                         basis=basis,
                         currency=currency,
                         note="Previous period value is <= 0.",
+                        inputs_used=inputs,
                     )
                 )
             else:
@@ -142,6 +166,7 @@ def compute_ratios_from_inputs(
                         formula="(current_revenue - previous_revenue) / previous_revenue * 100",
                         basis=basis,
                         currency=currency,
+                        inputs_used=inputs,
                     )
                 )
 
@@ -153,11 +178,26 @@ def compute_ratios_from_inputs(
 
             avg_eq: Decimal | None = None
             note = None
-            if open_eq is not None and close_eq is not None:
-                avg_eq = (open_eq + close_eq) / Decimal("2")
-            elif total_eq is not None:
-                avg_eq = total_eq
-                note = "Used closing total_equity because opening_equity was not available."
+            if open_eq is not None and (close_eq is not None or total_eq is not None):
+                end_eq = close_eq if close_eq is not None else total_eq
+                avg_eq = (open_eq + end_eq) / Decimal("2")
+                inputs = {
+                    "net_profit": _fmt_input(pat, target_unit),
+                    "opening_equity": _fmt_input(open_eq, target_unit),
+                    "closing_equity": _fmt_input(end_eq, target_unit),
+                }
+            elif total_eq is not None or close_eq is not None:
+                avg_eq = total_eq if total_eq is not None else close_eq
+                note = "Used closing equity because opening_equity was not available."
+                inputs = {
+                    "net_profit": _fmt_input(pat, target_unit),
+                    "total_equity": _fmt_input(avg_eq, target_unit),
+                }
+            else:
+                inputs = {
+                    "net_profit": _fmt_input(pat, target_unit),
+                    "total_equity": "missing",
+                }
 
             if pat is None or avg_eq is None or avg_eq == 0:
                 results.append(
@@ -169,6 +209,7 @@ def compute_ratios_from_inputs(
                         basis=basis,
                         currency=currency,
                         note="Requires net_profit and opening/closing or total equity.",
+                        inputs_used=inputs,
                     )
                 )
             else:
@@ -182,12 +223,17 @@ def compute_ratios_from_inputs(
                         basis=basis,
                         currency=currency,
                         note=note,
+                        inputs_used=inputs,
                     )
                 )
 
         elif ratio_name == "debt_to_equity":
             debt = get_norm("total_debt")
             eq = get_norm("closing_equity") or get_norm("total_equity")
+            inputs = {
+                "total_debt": _fmt_input(debt, target_unit),
+                "total_equity": _fmt_input(eq, target_unit),
+            }
             lease_flag = (
                 metrics["total_debt"].includes_lease_liabilities
                 if "total_debt" in metrics
@@ -211,6 +257,7 @@ def compute_ratios_from_inputs(
                         currency=currency,
                         includes_lease_liabilities=lease_flag,
                         note=lease_note,
+                        inputs_used=inputs,
                     )
                 )
             else:
@@ -225,12 +272,17 @@ def compute_ratios_from_inputs(
                         currency=currency,
                         includes_lease_liabilities=lease_flag,
                         note=lease_note,
+                        inputs_used=inputs,
                     )
                 )
 
         elif ratio_name == "current_ratio":
             ca = get_norm("current_assets")
             cl = get_norm("current_liabilities")
+            inputs = {
+                "current_assets": _fmt_input(ca, target_unit),
+                "current_liabilities": _fmt_input(cl, target_unit),
+            }
             if ca is None or cl is None or cl == 0:
                 results.append(
                     RatioResult(
@@ -241,6 +293,7 @@ def compute_ratios_from_inputs(
                         basis=basis,
                         currency=currency,
                         note="Requires non-zero current_liabilities and current_assets.",
+                        inputs_used=inputs,
                     )
                 )
             else:
@@ -253,12 +306,17 @@ def compute_ratios_from_inputs(
                         formula="current_assets / current_liabilities",
                         basis=basis,
                         currency=currency,
+                        inputs_used=inputs,
                     )
                 )
 
         elif ratio_name == "free_cash_flow":
             ocf = get_norm("operating_cash_flow")
             capex = get_norm("capex")
+            inputs = {
+                "operating_cash_flow": _fmt_input(ocf, target_unit),
+                "capex": _fmt_input(capex, target_unit),
+            }
             if ocf is None or capex is None:
                 results.append(
                     RatioResult(
@@ -270,6 +328,7 @@ def compute_ratios_from_inputs(
                         currency=currency,
                         unit=target_unit,
                         note="Requires operating_cash_flow and capex.",
+                        inputs_used=inputs,
                     )
                 )
             else:
@@ -283,6 +342,7 @@ def compute_ratios_from_inputs(
                         basis=basis,
                         currency=currency,
                         unit=target_unit,
+                        inputs_used=inputs,
                     )
                 )
 
@@ -290,57 +350,97 @@ def compute_ratios_from_inputs(
         basis=basis,
         currency=currency,
         target_unit=target_unit,
+        resolved_metrics=resolved_metrics,
         results=results,
     )
 
 
+def _fact_priority_score(fact: FinancialFact) -> tuple[int, int, float, int]:
+    """Deterministic ranking when multiple FinancialFact rows share a normalized_metric."""
+    label = (fact.metric_name or "").strip().lower()
+    is_total = 1 if ("total" in label or label in {"currentassets", "currentliabilities", "revenuefromoperations", "profitforperiod", "totalequity"}) else 0
+    is_partial = 1 if any(bad in label for bad in ("other", "noncurrent", "non-current", "deferred", "proceeds")) else 0
+    page_score = -(fact.page or 9999)
+    return (is_total - is_partial * 2, 1 if float(fact.value) != 0 else 0, abs(float(fact.value)), page_score)
+
+
+def _select_best_facts(rows: list[FinancialFact]) -> dict[str, FinancialFact]:
+    best: dict[str, FinancialFact] = {}
+    for row in rows:
+        existing = best.get(row.normalized_metric)
+        if existing is None or _fact_priority_score(row) > _fact_priority_score(existing):
+            best[row.normalized_metric] = row
+    return best
+
+
 async def calculate_ratios_from_db(db: AsyncSession, req: CalculateRequest) -> CalculateResponse:
     metrics: dict[str, MetricInput] = {}
+    selected_fy: str | None = req.fiscal_year
+    prev_fy: str | None = req.previous_fiscal_year
+    available_fys: list[str] = []
 
     if req.document_id is not None:
         stmt = select(FinancialFact).where(
             FinancialFact.document_id == req.document_id,
-            FinancialFact.basis == req.basis,
-            FinancialFact.currency == req.currency,
         )
-        if req.fiscal_year:
-            stmt = stmt.where(FinancialFact.fiscal_year == req.fiscal_year)
-        rows = list((await db.execute(stmt)).scalars().all())
-        for r in rows:
-            if r.normalized_metric not in metrics:
-                metrics[r.normalized_metric] = MetricInput(
-                    value=float(r.value),
-                    unit=r.unit,
-                    basis=r.basis,
-                    currency=r.currency,
-                    includes_lease_liabilities=r.includes_lease_liabilities,
-                )
+        all_rows = [
+            r
+            for r in (await db.execute(stmt)).scalars().all()
+            if r.basis.lower() == req.basis.lower() and r.currency.upper() == req.currency.upper()
+        ]
 
-        if req.previous_fiscal_year:
-            prev_stmt = select(FinancialFact).where(
-                FinancialFact.document_id == req.document_id,
-                FinancialFact.basis == req.basis,
-                FinancialFact.currency == req.currency,
-                FinancialFact.fiscal_year == req.previous_fiscal_year,
-                FinancialFact.normalized_metric == "revenue",
+        available_fys = sorted({r.fiscal_year for r in all_rows if r.fiscal_year}, reverse=True)
+        if not selected_fy and available_fys:
+            selected_fy = available_fys[0]
+        if not prev_fy and selected_fy and selected_fy in available_fys:
+            idx = available_fys.index(selected_fy)
+            if idx + 1 < len(available_fys):
+                prev_fy = available_fys[idx + 1]
+
+        curr_rows = [r for r in all_rows if (not selected_fy or r.fiscal_year == selected_fy)]
+        best_curr = _select_best_facts(curr_rows)
+        for norm_name, r in best_curr.items():
+            metrics[norm_name] = MetricInput(
+                value=float(r.value),
+                unit=r.unit,
+                basis=r.basis,
+                currency=r.currency,
+                includes_lease_liabilities=r.includes_lease_liabilities,
             )
-            prev_row = (await db.execute(prev_stmt)).scalars().first()
-            if prev_row:
+
+        if prev_fy:
+            prev_rows = [r for r in all_rows if r.fiscal_year == prev_fy]
+            best_prev = _select_best_facts(prev_rows)
+            if "revenue" in best_prev:
+                pr = best_prev["revenue"]
                 metrics["previous_revenue"] = MetricInput(
-                    value=float(prev_row.value),
-                    unit=prev_row.unit,
-                    basis=prev_row.basis,
-                    currency=prev_row.currency,
+                    value=float(pr.value),
+                    unit=pr.unit,
+                    basis=pr.basis,
+                    currency=pr.currency,
                 )
+            if "opening_equity" not in metrics:
+                eq_prev = best_prev.get("closing_equity") or best_prev.get("total_equity")
+                if eq_prev is not None:
+                    metrics["opening_equity"] = MetricInput(
+                        value=float(eq_prev.value),
+                        unit=eq_prev.unit,
+                        basis=eq_prev.basis,
+                        currency=eq_prev.currency,
+                    )
 
     # Apply explicit overrides last (with strict basis/currency check inside compute_ratios_from_inputs)
     for key, val in req.overrides.items():
         metrics[key] = val
 
-    return compute_ratios_from_inputs(
+    resp = compute_ratios_from_inputs(
         metrics,
         ratios=req.ratios,
         basis=req.basis,
         currency=req.currency,
         target_unit=req.target_unit,
     )
+    resp.selected_fiscal_year = selected_fy
+    resp.previous_fiscal_year = prev_fy
+    resp.available_fiscal_years = available_fys
+    return resp

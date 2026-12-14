@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class DocumentResponse(BaseModel):
@@ -122,13 +122,21 @@ class ChatSessionDetailResponse(ChatSessionResponse):
 
 
 class ExtractedClaim(BaseModel):
-    claim_id: str
-    metric: str
-    period: str
+    claim_id: str = "clm_1"
+    metric: str = ""
+    period: str = ""
     basis: str = "consolidated"
-    stated_value: str
+    stated_value: str = ""
     unit: str = "INR crore"
     source_quote: str | None = None
+
+    @field_validator("claim_id", "metric", "period", "basis", "stated_value", "unit", mode="before")
+    @classmethod
+    def _coerce_str(cls, v: Any, info) -> str:
+        if v is None:
+            defaults = {"claim_id": "clm_1", "basis": "consolidated", "unit": "INR crore"}
+            return defaults.get(info.field_name, "")
+        return str(v)
 
 
 class VerifiedClaim(ExtractedClaim):
@@ -139,7 +147,8 @@ class VerifiedClaim(ExtractedClaim):
 
 
 class ClaimAnalyseRequest(BaseModel):
-    document_id: UUID
+    document_id: UUID | None = None
+    claim_text: str | None = None
     reference_document_ids: list[UUID] = Field(default_factory=list)
 
 
@@ -150,7 +159,7 @@ class ClaimResumeRequest(BaseModel):
 
 class ClaimAnalysisResponse(BaseModel):
     id: UUID
-    document_id: UUID
+    document_id: UUID | None = None
     reference_document_ids: list[str]
     status: str
     extracted_claims: list[dict[str, Any]]
@@ -209,12 +218,17 @@ class RatioResult(BaseModel):
     unit: str | None = None
     includes_lease_liabilities: bool | None = None
     note: str | None = None
+    inputs_used: dict[str, str] = Field(default_factory=dict)
 
 
 class CalculateResponse(BaseModel):
     basis: str
     currency: str
     target_unit: str
+    selected_fiscal_year: str | None = None
+    previous_fiscal_year: str | None = None
+    available_fiscal_years: list[str] = Field(default_factory=list)
+    resolved_metrics: dict[str, float] = Field(default_factory=dict)
     results: list[RatioResult]
 
 

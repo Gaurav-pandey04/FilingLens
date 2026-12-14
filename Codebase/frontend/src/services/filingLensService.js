@@ -49,4 +49,5 @@ export const noteService = {
   createNote: (payload) => apiClient.post("/notes", payload),
   listNotes: () => apiClient.get("/notes"),
   updateNote: (id, payload) => apiClient.put(`/notes/${id}`, payload),
+  deleteNote: (id) => apiClient.delete(`/notes/${id}`),
 };

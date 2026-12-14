@@ -112,8 +112,8 @@ class FinancialFact(Base):
     __tablename__ = "financial_facts"
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    document_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True
+    document_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("documents.id", ondelete="CASCADE"), nullable=True, index=True
     )
     company: Mapped[str | None] = mapped_column(String(255), nullable=True)
     fiscal_year: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
@@ -160,8 +160,8 @@ class ClaimAnalysis(Base):
     __tablename__ = "claim_analyses"
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    document_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True
+    document_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("documents.id", ondelete="CASCADE"), nullable=True, index=True
     )
     reference_document_ids: Mapped[list[str]] = mapped_column(JSONB, default=list, nullable=False)
     thread_id: Mapped[str] = mapped_column(String(128), nullable=False, unique=True)

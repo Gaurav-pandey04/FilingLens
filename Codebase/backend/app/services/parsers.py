@@ -12,9 +12,9 @@ _FY_RE = re.compile(r"\b(FY\s?\d{2,4}(?:-\d{2,4})?|20\d{2}-\d{2,4})\b", re.IGNOR
 _NUMBER_RE = re.compile(r"^[\(\-]?\s*[\d,]+(?:\.\d+)?\s*[\)]?$")
 
 _METRIC_ALIASES = {
-    "revenue": ["revenue from operations", "total revenue", "revenue", "sales", "net sales", "income from operations"],
-    "operating_profit": ["operating profit", "ebit", "profit from operations", "operating income"],
-    "net_profit": ["net profit", "profit for the period", "profit after tax", "pat", "net income"],
+    "revenue": ["revenue from operations", "total revenue", "net sales", "income from operations", "revenue", "sales"],
+    "operating_profit": ["operating profit", "profit from operations", "operating income", "ebit"],
+    "net_profit": ["net profit", "profit for the period", "profit for the year", "profit after tax", "net income", "pat"],
     "total_equity": ["total equity", "shareholders' equity", "shareholders funds", "net worth"],
     "opening_equity": ["opening equity"],
     "closing_equity": ["closing equity"],
@@ -23,8 +23,20 @@ _METRIC_ALIASES = {
     "current_assets": ["total current assets", "current assets"],
     "total_assets": ["total assets"],
     "current_liabilities": ["total current liabilities", "current liabilities"],
-    "operating_cash_flow": ["net cash from operating activities", "cash flow from operating activities", "operating cash flow"],
+    "operating_cash_flow": ["net cash from operating activities", "net cash generated from operating activities", "cash flow from operating activities", "operating cash flow"],
     "capex": ["capital expenditure", "purchase of property, plant and equipment", "capex"],
+}
+
+_METRIC_EXCLUSIONS: dict[str, tuple[str, ...]] = {
+    "revenue": ("other ", "deferred ", "unearned ", "finance ", "tax "),
+    "operating_profit": ("ebitda", "before tax", "after tax", "margin", "%"),
+    "net_profit": ("before tax", "attributable to non-controlling", "margin", "%"),
+    "total_equity": ("return on", "debt to", "debt-to-", "attributable to non-controlling"),
+    "total_debt": ("proceeds from", "repayment of", "interest on", "debt to equity", "debt-to-equity", "other "),
+    "non_current_assets": ("other ", "tax "),
+    "current_assets": ("non-current", "noncurrent", "other ", "tax "),
+    "total_assets": ("net assets", "non-current", "noncurrent", "current ", "other "),
+    "current_liabilities": ("non-current", "noncurrent", "other ", "tax "),
 }
 
 
@@ -61,8 +73,11 @@ class ParsedDocumentResult:
 def normalize_metric_name(label: str) -> str | None:
     low = re.sub(r"\s+", " ", label.strip().lower())
     for canonical, aliases in _METRIC_ALIASES.items():
+        exclusions = _METRIC_EXCLUSIONS.get(canonical, ())
+        if any(ex in low for ex in exclusions):
+            continue
         for alias in aliases:
-            if alias in low:
+            if re.search(rf"(?<![a-z]){re.escape(alias)}(?![a-z])", low):
                 return canonical
     return None
 

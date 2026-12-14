@@ -257,12 +257,19 @@ async def ask_chatbot(req: AskRequest, db: AsyncSession = Depends(get_db)):
 
 @router.post("/claims/analyse", response_model=ClaimAnalysisResponse)
 async def analyse_claims(req: ClaimAnalyseRequest, db: AsyncSession = Depends(get_db)):
-    doc = (await db.execute(select(Document).where(Document.id == req.document_id))).scalar_one_or_none()
-    if not doc:
-        raise HTTPException(status_code=404, detail="Document not found")
+    if req.document_id is None and not (req.claim_text or "").strip():
+        raise HTTPException(
+            status_code=422,
+            detail="Provide either a source document_id or pasted claim_text.",
+        )
+    if req.document_id is not None:
+        doc = (await db.execute(select(Document).where(Document.id == req.document_id))).scalar_one_or_none()
+        if not doc:
+            raise HTTPException(status_code=404, detail="Document not found")
     return await start_claim_analysis(
         db,
         document_id=req.document_id,
+        claim_text=req.claim_text,
         reference_document_ids=req.reference_document_ids,
     )
 
@@ -331,3 +338,13 @@ async def update_note(note_id: UUID, req: NoteUpdateRequest, db: AsyncSession = 
     await db.commit()
     await db.refresh(note)
     return note
+
+
+@router.delete("/notes/{note_id}")
+async def delete_note(note_id: UUID, db: AsyncSession = Depends(get_db)):
+    note = (await db.execute(select(AnalystNote).where(AnalystNote.id == note_id))).scalar_one_or_none()
+    if not note:
+        raise HTTPException(status_code=404, detail="Note not found")
+    await db.delete(note)
+    await db.commit()
+    return {"deleted": True, "id": str(note_id)}

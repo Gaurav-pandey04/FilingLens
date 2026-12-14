@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.observability import get_opik_callbacks, track_ai
 from app.models.entities import ClaimAnalysis, DocumentChunk, FinancialFact
 from app.schemas import ClaimResumeRequest, ExtractedClaim
+from app.services.pii_masker import mask_pii
 from app.services.qa_service import get_chat_llm
 from app.services.retriever import hybrid_retrieve
 
@@ -119,26 +120,32 @@ claim_graph = build_claim_checker_graph()
 async def start_claim_analysis(
     db: AsyncSession,
     *,
-    document_id: UUID,
+    document_id: UUID | None = None,
+    claim_text: str | None = None,
     reference_document_ids: list[UUID],
 ) -> ClaimAnalysis:
-    chunks = list(
-        (
-            await db.execute(
-                select(DocumentChunk)
-                .where(DocumentChunk.document_id == document_id)
-                .order_by(DocumentChunk.chunk_index)
+    if document_id is not None:
+        chunks = list(
+            (
+                await db.execute(
+                    select(DocumentChunk)
+                    .where(DocumentChunk.document_id == document_id)
+                    .order_by(DocumentChunk.chunk_index)
+                )
             )
+            .scalars()
+            .all()
         )
-        .scalars()
-        .all()
-    )
-    doc_text = "\n\n".join(c.text for c in chunks)
+        doc_text = "\n\n".join(c.text for c in chunks)
+        thread_seed = f"claim_{document_id}_{len(chunks)}"
+    else:
+        doc_text = mask_pii((claim_text or "").strip(), is_public_filing=True)
+        thread_seed = f"claim_text_{len(doc_text)}"
 
     analysis = ClaimAnalysis(
         document_id=document_id,
         reference_document_ids=[str(d) for d in reference_document_ids],
-        thread_id=f"claim_{document_id}_{len(chunks)}",
+        thread_id=thread_seed,
         status="extracting",
     )
     db.add(analysis)
@@ -188,10 +195,16 @@ async def resume_claim_analysis(
     }
     claims_dicts = [c.model_dump() for c in req.claims]
 
-    await claim_graph.ainvoke(
-        Command(resume={"action": req.action, "claims": claims_dicts}),
-        config=config,
-    )
+    # Resume LangGraph checkpoint only if paused in MemorySaver; never re-trigger extraction
+    try:
+        snapshot = claim_graph.get_state(config)
+        if snapshot and snapshot.next:
+            await claim_graph.ainvoke(
+                Command(resume={"action": req.action, "claims": claims_dicts}),
+                config=config,
+            )
+    except Exception:
+        pass
 
     if req.action == "cancel" or not claims_dicts:
         analysis.status = "cancelled"
@@ -285,8 +298,24 @@ async def resume_claim_analysis(
                 "chunk_ids": [],
             }
 
-        valid_codes = {c.chunk_code for c in retrieved}
-        cited = [cid for cid in verdict_obj.get("chunk_ids", []) if cid in valid_codes]
+        chunk_lookup = {c.chunk_code: c for c in retrieved}
+        cited = [cid for cid in verdict_obj.get("chunk_ids", []) if cid in chunk_lookup]
+        citations = []
+        for cid in cited:
+            ch = chunk_lookup[cid]
+            p_from = ch.page_from or 1
+            p_to = ch.page_to or p_from
+            page_str = f"p.{p_from}" if p_from == p_to else f"p.{p_from}-{p_to}"
+            sec = ch.section or "General"
+            citations.append(
+                {
+                    "chunk_id": cid,
+                    "filename": ch.filename,
+                    "section": sec,
+                    "page": p_from,
+                    "label": f"{ch.filename} · {sec} · {page_str}",
+                }
+            )
         verdict = verdict_obj.get("verdict", "cannot determine")
         if verdict not in {"matches filing", "does not match", "cannot determine"}:
             verdict = "cannot determine"
@@ -298,6 +327,7 @@ async def resume_claim_analysis(
                 "reported_value": verdict_obj.get("reported_value"),
                 "explanation": verdict_obj.get("explanation", ""),
                 "chunk_ids": cited,
+                "citations": citations,
             }
         )
 
