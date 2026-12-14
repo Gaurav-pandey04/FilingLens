@@ -8,6 +8,7 @@ import DocumentsView from "./pages/Documents/DocumentsView";
 import ChatbotView from "./pages/Chatbot/ChatbotView";
 import ClaimCheckerView from "./pages/ClaimChecker/ClaimCheckerView";
 import RatioCalculatorView from "./pages/RatioCalculator/RatioCalculatorView";
+import BalanceSheetView from "./pages/BalanceSheet/BalanceSheetView";
 import AnalystNotesView from "./pages/AnalystNotes/AnalystNotesView";
 import LoginView from "./pages/Login/LoginView";
 import LandingView from "./pages/Landing/LandingView";
@@ -33,6 +34,7 @@ function AppShell({ user = null, onUserUpdated = null, onSignOut = null }) {
     }
   });
   const [activeTab, setActiveTab] = useState("documents");
+  const [initialChatRequest, setInitialChatRequest] = useState(null);
   const [workspaces, setWorkspaces] = useState([]);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState(() => {
     try {
@@ -177,7 +179,14 @@ function AppShell({ user = null, onUserUpdated = null, onSignOut = null }) {
             loadError={loadError}
           />
         )}
-        {activeTab === "chat" && <ChatbotView key={`chat-${wsKey}`} documents={documents} />}
+        {activeTab === "chat" && (
+          <ChatbotView
+            key={`chat-${wsKey}`}
+            documents={documents}
+            initialChatRequest={initialChatRequest}
+            onClearInitialChatRequest={() => setInitialChatRequest(null)}
+          />
+        )}
         {activeTab === "claims" && (
           <ClaimCheckerView
             key={`claims-${wsKey}`}
@@ -189,6 +198,16 @@ function AppShell({ user = null, onUserUpdated = null, onSignOut = null }) {
           />
         )}
         {activeTab === "ratios" && <RatioCalculatorView key={`ratios-${wsKey}`} documents={documents} />}
+        {activeTab === "balance-sheet" && (
+          <BalanceSheetView
+            key={`bs-${wsKey}`}
+            documents={documents}
+            onAskAboutSegment={(documentId, question) => {
+              setInitialChatRequest({ documentId, question, nonce: Date.now() });
+              setActiveTab("chat");
+            }}
+          />
+        )}
         {activeTab === "notes" && <AnalystNotesView key={`notes-${wsKey}`} initialNote={latestNote} />}
       </Layout>
     </>

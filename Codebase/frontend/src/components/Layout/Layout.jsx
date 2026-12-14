@@ -4,6 +4,7 @@ import {
   MessageSquare,
   ShieldCheck,
   Calculator,
+  BarChart3,
   NotebookPen,
   PanelLeftClose,
   PanelLeftOpen,
@@ -29,6 +30,7 @@ const NAV_ITEMS = [
   { id: "chat", label: "Financial Chatbot", icon: MessageSquare },
   { id: "claims", label: "Claim Checker", icon: ShieldCheck },
   { id: "ratios", label: "Ratio Calculator", icon: Calculator },
+  { id: "balance-sheet", label: "Balance Sheet", icon: BarChart3 },
   { id: "notes", label: "Analyst Notes", icon: NotebookPen },
 ];
 

@@ -7,6 +7,7 @@ import DisclaimerModal from "../components/DisclaimerModal/DisclaimerModal.jsx";
 import ConfirmModal from "../components/ConfirmModal/ConfirmModal.jsx";
 import OnboardingGuide from "../components/OnboardingGuide/OnboardingGuide.jsx";
 import UserProfileModal from "../components/UserProfileModal/UserProfileModal.jsx";
+import BalanceSheetView from "../pages/BalanceSheet/BalanceSheetView.jsx";
 import LoginView from "../pages/Login/LoginView.jsx";
 import { authService, documentService, workspaceService } from "../services/filingLensService.js";
 
@@ -34,6 +35,7 @@ describe("FilingLens Frontend", () => {
     expect(screen.getByText("Financial Chatbot")).toBeInTheDocument();
     expect(screen.getByText("Claim Checker")).toBeInTheDocument();
     expect(screen.getByText("Ratio Calculator")).toBeInTheDocument();
+    expect(screen.getByText("Balance Sheet")).toBeInTheDocument();
     expect(screen.getByText("Analyst Notes")).toBeInTheDocument();
     expect(screen.getByText("Collapse")).toBeInTheDocument();
   });
@@ -281,5 +283,160 @@ describe("FilingLens Frontend", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Sign Out/i }));
     expect(onSignOut).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders BalanceSheetView, handles segment inspection, Ask about this, and missing items", async () => {
+    vi.spyOn(documentService, "getBalanceSheet").mockResolvedValue({
+      document_id: "doc-1",
+      filename: "Reliance_FY25.pdf",
+      available_bases: ["consolidated"],
+      selected_basis: "consolidated",
+      available_fiscal_years: ["2025", "2024"],
+      selected_fiscal_year: "2025",
+      previous_fiscal_year: "2024",
+      unit: "INR crore",
+      currency: "INR",
+      reported_total_assets: 2000,
+      reported_total_funding: 2000,
+      unexplained_assets: 500,
+      unexplained_funding: 200,
+      assets_exceed_total: false,
+      funding_exceed_total: false,
+      assets: [
+        {
+          key: "trade_receivables",
+          label: "Trade Receivables",
+          category: "asset",
+          value: 1500,
+          previous_value: 1200,
+          change: 300,
+          change_pct: 25,
+          unit: "INR crore",
+          page: 42,
+          chunk_id: "c_42",
+          citation: {
+            document_name: "Reliance_FY25.pdf",
+            section: "Balance Sheet",
+            page: 42,
+            basis: "consolidated",
+            unit: "INR crore",
+            text: "| Trade Receivables | 1,500 | 1,200 |",
+            ocr_low_confidence: false,
+          },
+        },
+        {
+          key: "goodwill",
+          label: "Goodwill",
+          category: "asset",
+          value: null,
+          previous_value: null,
+          change: null,
+          change_pct: null,
+          unit: "INR crore",
+          page: null,
+          chunk_id: null,
+          citation: null,
+        },
+      ],
+      funding: [
+        {
+          key: "total_equity",
+          label: "Total Equity",
+          category: "funding",
+          value: 1800,
+          previous_value: 1500,
+          change: 300,
+          change_pct: 20,
+          unit: "INR crore",
+          page: 43,
+          chunk_id: null,
+          citation: null,
+        },
+      ],
+      notice: "Not investment advice",
+    });
+
+    const onAsk = vi.fn();
+    render(
+      <BalanceSheetView
+        documents={[{ id: "doc-1", filename: "Reliance_FY25.pdf", status: "ready" }]}
+        onAskAboutSegment={onAsk}
+      />
+    );
+
+    await waitFor(() =>
+      expect(screen.getByText("What it owns (Assets)")).toBeInTheDocument()
+    );
+    expect(screen.getByText("How it is funded (Equity & Liabilities)")).toBeInTheDocument();
+    expect(screen.getAllByText("Not found").length).toBeGreaterThan(0);
+    expect(screen.getByText(/Not investment advice/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Trade Receivables" }));
+    expect(screen.getByText("Source Inspector")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Ask about this/i }));
+    expect(onAsk).toHaveBeenCalledWith("doc-1", "Why did Trade Receivables change?");
+  });
+
+  it("shows warning instead of chart when extracted parts exceed reported total", async () => {
+    vi.spyOn(documentService, "getBalanceSheet").mockResolvedValue({
+      document_id: "doc-2",
+      filename: "Broken_FY25.pdf",
+      available_bases: ["consolidated"],
+      selected_basis: "consolidated",
+      available_fiscal_years: ["2025"],
+      selected_fiscal_year: "2025",
+      previous_fiscal_year: null,
+      unit: "INR crore",
+      currency: "INR",
+      reported_total_assets: 1000,
+      reported_total_funding: 1000,
+      unexplained_assets: null,
+      unexplained_funding: null,
+      assets_exceed_total: true,
+      funding_exceed_total: false,
+      assets: [
+        {
+          key: "property_plant_equipment",
+          label: "Property, Plant & Equipment",
+          category: "asset",
+          value: 1200,
+          previous_value: null,
+          change: null,
+          change_pct: null,
+          unit: "INR crore",
+          page: 10,
+          chunk_id: null,
+          citation: null,
+        },
+      ],
+      funding: [
+        {
+          key: "total_equity",
+          label: "Total Equity",
+          category: "funding",
+          value: 800,
+          previous_value: null,
+          change: null,
+          change_pct: null,
+          unit: "INR crore",
+          page: 11,
+          chunk_id: null,
+          citation: null,
+        },
+      ],
+      notice: "Not investment advice",
+    });
+
+    render(
+      <BalanceSheetView
+        documents={[{ id: "doc-2", filename: "Broken_FY25.pdf", status: "ready" }]}
+      />
+    );
+
+    await waitFor(() =>
+      expect(
+        screen.getByText(/Extracted asset parts exceed reported total assets\./i)
+      ).toBeInTheDocument()
+    );
   });
 });

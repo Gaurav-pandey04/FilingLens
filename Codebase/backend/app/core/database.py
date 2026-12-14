@@ -26,6 +26,7 @@ async def init_db() -> None:
         await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
         await conn.run_sync(Base.metadata.create_all)
         await conn.execute(text("ALTER TABLE documents ADD COLUMN IF NOT EXISTS file_hash VARCHAR(64)"))
+        await conn.execute(text("ALTER TABLE documents ADD COLUMN IF NOT EXISTS parser_version VARCHAR(32)"))
         await conn.execute(text("ALTER TABLE documents ADD COLUMN IF NOT EXISTS progress_pct INTEGER NOT NULL DEFAULT 0"))
         await conn.execute(text("ALTER TABLE documents ADD COLUMN IF NOT EXISTS progress_message VARCHAR(255)"))
         await conn.execute(text("ALTER TABLE documents ADD COLUMN IF NOT EXISTS skipped_chunks JSONB NOT NULL DEFAULT '[]'::jsonb"))

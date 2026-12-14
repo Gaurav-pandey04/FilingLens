@@ -16,13 +16,14 @@ from app.core.auth import (
 )
 from app.core.config import settings
 from app.core.database import get_db
-from app.models.entities import AnalystNote, Answer, ChatSession, ClaimAnalysis, Document, FinancialFact, User, Workspace
+from app.models.entities import AnalystNote, Answer, ChatSession, ClaimAnalysis, Document, DocumentChunk, FinancialFact, User, Workspace
 from app.schemas import (
     AnalystNoteResponse,
     AskRequest,
     AskResponse,
     AuthTokenResponse,
     AuthUserPayload,
+    BalanceSheetResponse,
     CalculateRequest,
     CalculateResponse,
     ChatSessionCreateRequest,
@@ -45,6 +46,7 @@ from app.schemas import (
     WorkspaceResponse,
     WorkspaceUpdateRequest,
 )
+from app.services.balance_sheet import get_document_balance_sheet
 from app.services.calculator import calculate_ratios_from_db
 from app.services.claim_checker import resume_claim_analysis, start_claim_analysis
 from app.services.ingestion import run_document_ingestion
@@ -422,6 +424,41 @@ async def upload_document(
     return doc
 
 
+@router.post("/documents/{document_id}/reprocess", response_model=DocumentResponse, status_code=status.HTTP_202_ACCEPTED)
+async def reprocess_document(
+    document_id: UUID,
+    background_tasks: BackgroundTasks,
+    workspace_id: UUID = Depends(get_active_workspace_id),
+    db: AsyncSession = Depends(get_db),
+):
+    doc = (
+        await db.execute(
+            select(Document).where(Document.id == document_id, Document.workspace_id == workspace_id)
+        )
+    ).scalar_one_or_none()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found")
+    if not Path(doc.file_path).exists():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Uploaded source file no longer exists on disk. Please re-upload.",
+        )
+
+    await db.execute(delete(FinancialFact).where(FinancialFact.document_id == doc.id))
+    await db.execute(delete(DocumentChunk).where(DocumentChunk.document_id == doc.id))
+    doc.status = "queued"
+    doc.parser_version = None
+    doc.error_message = None
+    doc.skipped_chunks = []
+    doc.progress_pct = 5
+    doc.progress_message = "Queued for full re-processing with updated parser..."
+    await db.commit()
+    await db.refresh(doc)
+
+    background_tasks.add_task(run_document_ingestion, doc.id)
+    return doc
+
+
 @router.get("/documents", response_model=list[DocumentResponse])
 async def list_documents(
     workspace_id: UUID = Depends(get_active_workspace_id),
@@ -488,6 +525,41 @@ async def retry_document(
     return doc
 
 
+@router.post("/documents/{document_id}/reprocess", response_model=DocumentResponse, status_code=status.HTTP_202_ACCEPTED)
+async def reprocess_document(
+    document_id: UUID,
+    background_tasks: BackgroundTasks,
+    workspace_id: UUID = Depends(get_active_workspace_id),
+    db: AsyncSession = Depends(get_db),
+):
+    doc = (
+        await db.execute(
+            select(Document).where(Document.id == document_id, Document.workspace_id == workspace_id)
+        )
+    ).scalar_one_or_none()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found")
+    if not Path(doc.file_path).exists():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Uploaded source file no longer exists on disk. Please re-upload.",
+        )
+
+    await db.execute(delete(FinancialFact).where(FinancialFact.document_id == doc.id))
+    await db.execute(delete(DocumentChunk).where(DocumentChunk.document_id == doc.id))
+    doc.status = "queued"
+    doc.parser_version = None
+    doc.error_message = None
+    doc.skipped_chunks = []
+    doc.progress_pct = 5
+    doc.progress_message = "Queued for full re-processing with updated parser..."
+    await db.commit()
+    await db.refresh(doc)
+
+    background_tasks.add_task(run_document_ingestion, doc.id)
+    return doc
+
+
 @router.get("/documents/{document_id}/facts", response_model=list[FinancialFactResponse])
 async def get_document_facts(
     document_id: UUID,
@@ -505,6 +577,26 @@ async def get_document_facts(
         await db.execute(select(FinancialFact).where(FinancialFact.document_id == document_id))
     ).scalars().all()
     return list(rows)
+
+
+@router.get("/documents/{document_id}/balance-sheet", response_model=BalanceSheetResponse)
+async def get_balance_sheet(
+    document_id: UUID,
+    basis: str | None = None,
+    fiscal_year: str | None = None,
+    workspace_id: UUID = Depends(get_active_workspace_id),
+    db: AsyncSession = Depends(get_db),
+):
+    res = await get_document_balance_sheet(
+        db,
+        document_id=document_id,
+        workspace_id=workspace_id,
+        basis=basis,
+        fiscal_year=fiscal_year,
+    )
+    if res is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+    return res
 
 
 async def _erase_upload(upload_id: UUID, workspace_id: UUID, db: AsyncSession) -> dict[str, str]:

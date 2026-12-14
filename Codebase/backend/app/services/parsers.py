@@ -7,22 +7,69 @@ from lxml import etree
 
 from app.services.chunker import ParsedBlock
 
+PARSER_VERSION = "v2.0"
+
 _NOTE_NO_RE = re.compile(r"\bNote\s+(\d+(?:\.\d+)*)\b", re.IGNORECASE)
 _FY_RE = re.compile(r"\b(FY\s?\d{2,4}(?:-\d{2,4})?|20\d{2}-\d{2,4})\b", re.IGNORECASE)
 _NUMBER_RE = re.compile(r"^[\(\-]?\s*[\d,]+(?:\.\d+)?\s*[\)]?$")
+_IGNORED_COL_RE = re.compile(
+    r"\b(note|notes|note\s*no|ref|sr\.?\s*no|sl\.?\s*no|particulars|description|change|variance|yoy)\b|%",
+    re.IGNORECASE,
+)
 
+# Order matters: more specific / "other *" items appear before broader totals.
 _METRIC_ALIASES = {
     "revenue": ["revenue from operations", "total revenue", "net sales", "income from operations", "revenue", "sales"],
     "operating_profit": ["operating profit", "profit from operations", "operating income", "ebit"],
     "net_profit": ["net profit", "profit for the period", "profit for the year", "profit after tax", "net income", "pat"],
-    "total_equity": ["total equity", "shareholders' equity", "shareholders funds", "net worth"],
     "opening_equity": ["opening equity"],
     "closing_equity": ["closing equity"],
-    "total_debt": ["total debt", "total borrowings", "borrowings"],
+    "share_capital": ["equity share capital", "share capital"],
+    "other_equity": ["other equity", "reserves and surplus"],
+    "total_equity": ["total equity", "shareholders' equity", "shareholders funds", "net worth", "equity attributable to owners"],
+    "lease_liabilities": ["non-current lease liabilities", "current lease liabilities", "lease liabilities", "lease liability"],
+    "total_debt": ["total debt", "total borrowings", "long-term borrowings", "short-term borrowings", "borrowings"],
+    "property_plant_equipment": [
+        "property, plant and equipment",
+        "property, plant & equipment",
+        "property plant and equipment",
+        "property plant & equipment",
+        "tangible assets",
+        "fixed assets",
+    ],
+    "goodwill": ["goodwill"],
+    "intangible_assets": ["other intangible assets", "intangible assets", "intangibles"],
+    "non_current_investments": ["non-current investments", "noncurrent investments", "long-term investments"],
+    "current_investments": ["current investments", "short-term investments"],
+    "investments": ["investments"],
+    "trade_receivables": ["trade receivables", "accounts receivable", "sundry debtors"],
+    "cash_and_equivalents": ["cash and cash equivalents", "cash & cash equivalents", "cash and bank balances"],
+    "other_assets": [
+        "other non-current assets",
+        "other noncurrent assets",
+        "other current assets",
+        "other financial assets",
+        "other assets",
+        "deferred tax assets",
+        "income tax assets",
+    ],
     "non_current_assets": ["total non-current assets", "non-current assets", "noncurrent assets"],
     "current_assets": ["total current assets", "current assets"],
     "total_assets": ["total assets"],
+    "trade_payables": ["trade payables", "accounts payable", "sundry creditors"],
+    "other_liabilities": [
+        "other non-current liabilities",
+        "other noncurrent liabilities",
+        "other current liabilities",
+        "other financial liabilities",
+        "other liabilities",
+        "deferred tax liabilities",
+        "provisions",
+    ],
+    "non_current_liabilities": ["total non-current liabilities", "non-current liabilities", "noncurrent liabilities"],
     "current_liabilities": ["total current liabilities", "current liabilities"],
+    "total_liabilities": ["total liabilities"],
+    "total_equity_and_liabilities": ["total equity and liabilities"],
     "operating_cash_flow": ["net cash from operating activities", "net cash generated from operating activities", "cash flow from operating activities", "operating cash flow"],
     "capex": ["capital expenditure", "purchase of property, plant and equipment", "capex"],
 }
@@ -31,12 +78,16 @@ _METRIC_EXCLUSIONS: dict[str, tuple[str, ...]] = {
     "revenue": ("other ", "deferred ", "unearned ", "finance ", "tax "),
     "operating_profit": ("ebitda", "before tax", "after tax", "margin", "%"),
     "net_profit": ("before tax", "attributable to non-controlling", "margin", "%"),
-    "total_equity": ("return on", "debt to", "debt-to-", "attributable to non-controlling"),
+    "total_equity": ("return on", "debt to", "debt-to-", "attributable to non-controlling", "and liabilities"),
     "total_debt": ("proceeds from", "repayment of", "interest on", "debt to equity", "debt-to-equity", "other "),
     "non_current_assets": ("other ", "tax "),
     "current_assets": ("non-current", "noncurrent", "other ", "tax "),
     "total_assets": ("net assets", "non-current", "noncurrent", "current ", "other "),
+    "non_current_liabilities": ("other ", "tax "),
     "current_liabilities": ("non-current", "noncurrent", "other ", "tax "),
+    "total_liabilities": ("non-current", "noncurrent", "current ", "other ", "equity and"),
+    "investments": ("income from", "gain on", "loss on", "impairment", "sale of", "purchase of"),
+    "property_plant_equipment": ("purchase of", "sale of", "depreciation", "capital work"),
 }
 
 
@@ -54,6 +105,7 @@ class ExtractedFactItem:
     includes_lease_liabilities: bool | None = None
     page: int | None = None
     section: str | None = None
+    source_block_index: int | None = None
 
 
 @dataclass
@@ -112,6 +164,64 @@ def _detect_doc_metadata(text_sample: str) -> tuple[str | None, str, str, str]:
     return fiscal_year, basis, currency, unit
 
 
+def _extract_year_from_header(header_cell: str) -> str | None:
+    text = header_cell.strip()
+    if not text:
+        return None
+    m_fy4 = re.search(r"\bFY\s*(20\d{2})\b", text, re.IGNORECASE)
+    if m_fy4:
+        return f"FY{m_fy4.group(1)}"
+    m_fy2 = re.search(r"\bFY\s*(\d{2})\b", text, re.IGNORECASE)
+    if m_fy2:
+        return f"FY20{m_fy2.group(1)}"
+    m_span = re.search(r"\b20\d{2}\s*[-–]\s*(\d{2,4})\b", text)
+    if m_span:
+        end = m_span.group(1)
+        return f"FY{end}" if len(end) == 4 else f"FY20{end}"
+    m_yr = re.search(r"\b(20\d{2})\b", text)
+    if m_yr:
+        return f"FY{m_yr.group(1)}"
+    return None
+
+
+def _detect_section_context(
+    context_text: str,
+    *,
+    default_basis: str = "consolidated",
+    default_currency: str = "INR",
+    default_unit: str = "INR crore",
+) -> tuple[str, str, str]:
+    low = context_text.lower()
+    if "standalone" in low and "consolidated" not in low:
+        basis = "standalone"
+    elif "consolidated" in low and "standalone" not in low:
+        basis = "consolidated"
+    else:
+        basis = default_basis
+
+    if ("$" in context_text or "usd" in low or "us$" in low) and "inr" not in low and "₹" not in context_text:
+        currency = "USD"
+    elif "inr" in low or "₹" in context_text or "rupees" in low or "rs." in low:
+        currency = "INR"
+    else:
+        currency = default_currency
+
+    if "crore" in low:
+        unit = f"{currency} crore"
+    elif "lakh" in low:
+        unit = f"{currency} lakh"
+    elif "billion" in low:
+        unit = f"{currency} billion"
+    elif "million" in low:
+        unit = f"{currency} million"
+    elif "thousand" in low:
+        unit = f"{currency} thousand"
+    else:
+        unit = default_unit if currency == default_currency else f"{currency} crore"
+
+    return basis, currency, unit
+
+
 def _extract_facts_from_markdown_table(
     table_md: str,
     *,
@@ -121,11 +231,31 @@ def _extract_facts_from_markdown_table(
     basis: str,
     currency: str,
     unit: str,
+    source_block_index: int | None = None,
 ) -> list[ExtractedFactItem]:
     facts: list[ExtractedFactItem] = []
     lines = [ln.strip() for ln in table_md.splitlines() if "|" in ln]
     if len(lines) < 2:
         return facts
+
+    header_cells = [c.strip() for c in lines[0].strip("|").split("|")]
+    col_plans: list[tuple[int, str | None]] = []
+    for col_idx, h_text in enumerate(header_cells):
+        if col_idx == 0:
+            continue
+        if _IGNORED_COL_RE.search(h_text):
+            continue
+        col_fy = _extract_year_from_header(h_text)
+        col_plans.append((col_idx, col_fy))
+
+    # If header had no year columns (e.g. a 2-col table without year header), allow fallback
+    has_explicit_years = any(fy is not None for _, fy in col_plans)
+    local_basis, local_currency, local_unit = _detect_section_context(
+        f"{section or ''}\n{lines[0]}",
+        default_basis=basis,
+        default_currency=currency,
+        default_unit=unit,
+    )
 
     includes_lease = "lease" in table_md.lower()
     for line in lines[1:]:
@@ -138,25 +268,32 @@ def _extract_facts_from_markdown_table(
         canonical = normalize_metric_name(label)
         if not canonical:
             continue
-        for cell in cells[1:]:
+
+        for col_idx, col_fy in col_plans:
+            if col_idx >= len(cells):
+                continue
+            cell = cells[col_idx]
             val = _parse_numeric(cell)
-            if val is not None:
-                facts.append(
-                    ExtractedFactItem(
-                        metric_name=label,
-                        normalized_metric=canonical,
-                        value=val,
-                        raw_value=cell,
-                        fiscal_year=fiscal_year,
-                        basis=basis,
-                        currency=currency,
-                        unit=unit,
-                        includes_lease_liabilities=includes_lease if canonical == "total_debt" else None,
-                        page=page,
-                        section=section,
-                    )
+            if val is None:
+                continue
+            if has_explicit_years and col_fy is None:
+                continue
+            facts.append(
+                ExtractedFactItem(
+                    metric_name=label,
+                    normalized_metric=canonical,
+                    value=val,
+                    raw_value=cell,
+                    fiscal_year=col_fy or fiscal_year,
+                    basis=local_basis,
+                    currency=local_currency,
+                    unit=local_unit,
+                    includes_lease_liabilities=includes_lease if canonical == "total_debt" else None,
+                    page=page,
+                    section=section,
+                    source_block_index=source_block_index,
                 )
-                break
+            )
     return facts
 
 
@@ -264,17 +401,36 @@ def parse_pdf_with_docling(
     fiscal_year, basis, currency, unit = _detect_doc_metadata(full_sample)
 
     facts: list[ExtractedFactItem] = []
+    page_context: dict[int | None, list[str]] = {}
     for blk in blocks:
+        if not blk.is_table:
+            page_context.setdefault(blk.page_from, []).append(blk.text[:400])
+
+    for idx, blk in enumerate(blocks):
         if blk.is_table:
+            sec_ctx = "\n".join(
+                [
+                    blk.parent_path or "",
+                    blk.section or "",
+                    *page_context.get(blk.page_from, [])[:4],
+                ]
+            )
+            tbl_basis, tbl_currency, tbl_unit = _detect_section_context(
+                sec_ctx,
+                default_basis=basis,
+                default_currency=currency,
+                default_unit=unit,
+            )
             facts.extend(
                 _extract_facts_from_markdown_table(
                     blk.text,
                     page=blk.page_from,
                     section=blk.section,
                     fiscal_year=fiscal_year,
-                    basis=basis,
-                    currency=currency,
-                    unit=unit,
+                    basis=tbl_basis,
+                    currency=tbl_currency,
+                    unit=tbl_unit,
+                    source_block_index=idx,
                 )
             )
 
@@ -353,6 +509,7 @@ def parse_xbrl_file(file_path: Path) -> ParsedDocumentResult:
                     unit=unit_label,
                     page=1,
                     section="XBRL Facts",
+                    source_block_index=0,
                 )
             )
 

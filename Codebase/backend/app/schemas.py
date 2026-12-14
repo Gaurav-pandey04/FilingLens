@@ -70,6 +70,7 @@ class DocumentResponse(BaseModel):
     file_type: str
     file_size_bytes: int
     file_hash: str | None = None
+    parser_version: str | None = None
     is_public_filing: bool
     status: str
     progress_pct: int = 0
@@ -289,6 +290,45 @@ class CalculateResponse(BaseModel):
     available_fiscal_years: list[str] = Field(default_factory=list)
     resolved_metrics: dict[str, float] = Field(default_factory=dict)
     results: list[RatioResult]
+
+
+class BalanceSheetSegment(BaseModel):
+    key: str
+    label: str
+    category: Literal["assets", "funding"]
+    value: float | None = None
+    previous_value: float | None = None
+    change: float | None = None
+    change_pct: float | None = None
+    unit: str
+    page: int | None = None
+    chunk_id: str | None = None
+    citation: CitationDetail | None = None
+
+
+class BalanceSheetResponse(BaseModel):
+    document_id: UUID
+    filename: str
+    basis: str
+    currency: str
+    unit: str
+    selected_fiscal_year: str | None = None
+    previous_fiscal_year: str | None = None
+    available_fiscal_years: list[str] = Field(default_factory=list)
+    available_bases: list[str] = Field(default_factory=list)
+    assets: list[BalanceSheetSegment] = Field(default_factory=list)
+    funding: list[BalanceSheetSegment] = Field(default_factory=list)
+    reported_total_assets: float | None = None
+    previous_reported_total_assets: float | None = None
+    reported_total_funding: float | None = None
+    previous_reported_total_funding: float | None = None
+    unexplained_assets: float | None = None
+    previous_unexplained_assets: float | None = None
+    assets_exceed_total: bool = False
+    unexplained_funding: float | None = None
+    previous_unexplained_funding: float | None = None
+    funding_exceed_total: bool = False
+    notice: str = "Not investment advice"
 
 
 class NoteCreateRequest(BaseModel):

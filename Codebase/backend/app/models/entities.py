@@ -64,6 +64,7 @@ class Document(Base):
     file_path: Mapped[str] = mapped_column(String(512), nullable=False)
     file_size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
     file_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    parser_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
     is_public_filing: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
     status: Mapped[str] = mapped_column(

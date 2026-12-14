@@ -127,9 +127,9 @@ def test_basis_and_currency_mismatch_raises():
 
 def test_normalize_metric_name_excludes_sub_items():
     assert normalize_metric_name("Current Assets") == "current_assets"
-    assert normalize_metric_name("Other Current Assets") is None
+    assert normalize_metric_name("Other Current Assets") == "other_assets"
     assert normalize_metric_name("Noncurrent Assets") == "non_current_assets"
-    assert normalize_metric_name("Other Noncurrent Assets") is None
+    assert normalize_metric_name("Other Noncurrent Assets") == "other_assets"
     assert normalize_metric_name("Deferred Revenue") is None
     assert normalize_metric_name("Revenue from Operations") == "revenue"
     assert normalize_metric_name("Proceeds from Borrowings") is None

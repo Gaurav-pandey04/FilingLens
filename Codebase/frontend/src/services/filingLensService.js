@@ -21,6 +21,14 @@ export const documentService = {
 
   getDocumentFacts: (id) => apiClient.get(`/documents/${id}/facts`),
 
+  getBalanceSheet: (id, { basis = "", fiscalYear = "" } = {}) =>
+    apiClient.get(`/documents/${id}/balance-sheet`, {
+      params: {
+        ...(basis ? { basis } : {}),
+        ...(fiscalYear ? { fiscal_year: fiscalYear } : {}),
+      },
+    }),
+
   uploadDocument: (
     file,
     { isPublicFiling = true, company = "", fiscalYear = "", basis = "consolidated" } = {}
@@ -39,6 +47,8 @@ export const documentService = {
   deleteUpload: (id) => apiClient.delete(`/uploads/${id}`),
 
   retryDocument: (id) => apiClient.post(`/documents/${id}/retry`),
+
+  reprocessDocument: (id) => apiClient.post(`/documents/${id}/reprocess`),
 };
 
 export const chatService = {

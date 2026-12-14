@@ -27,7 +27,11 @@ const THINKING_STEPS = [
   "Drafting grounded answer & verifying citations...",
 ];
 
-export default function ChatbotView({ documents }) {
+export default function ChatbotView({
+  documents,
+  initialChatRequest = null,
+  onClearInitialChatRequest = null,
+}) {
   const readyDocs = documents.filter((d) => d.status === "ready");
   const [sessions, setSessions] = useState([]);
   const [sessionsCollapsed, setSessionsCollapsed] = useState(false);
@@ -82,6 +86,32 @@ export default function ChatbotView({ documents }) {
   }, []);
 
   useEffect(() => {
+    if (initialChatRequest?.documentId) {
+      let cancelled = false;
+      (async () => {
+        try {
+          const created = await chatService.createChatSession({
+            document_ids: [initialChatRequest.documentId],
+          });
+          if (cancelled) return;
+          setCreatingNew(false);
+          await loadSessions();
+          await openSession(created.id);
+          if (initialChatRequest.question) {
+            setQuery(initialChatRequest.question);
+          }
+        } catch (err) {
+          if (!cancelled) setError(err.message);
+        } finally {
+          if (!cancelled && onClearInitialChatRequest) {
+            onClearInitialChatRequest();
+          }
+        }
+      })();
+      return () => {
+        cancelled = true;
+      };
+    }
     loadSessions().then((list) => {
       if (list.length > 0) {
         openSession(list[0].id);
@@ -89,7 +119,8 @@ export default function ChatbotView({ documents }) {
         setCreatingNew(true);
       }
     });
-  }, [loadSessions, openSession]);
+    return undefined;
+  }, [initialChatRequest, loadSessions, onClearInitialChatRequest, openSession]);
 
   useEffect(() => {
     if (!loading) {

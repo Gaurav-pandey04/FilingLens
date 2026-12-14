@@ -9,12 +9,54 @@ from app.core.database import AsyncSessionLocal
 from app.models.entities import Document, DocumentChunk, FinancialFact
 from app.services.chunker import ParsedBlock, semantic_chunk_blocks
 from app.services.embeddings import embed_texts_resilient, embed_texts_with_retry
-from app.services.parsers import parse_pdf_with_docling, parse_xbrl_file
+from app.services.parsers import PARSER_VERSION, ExtractedFactItem, parse_pdf_with_docling, parse_xbrl_file
 from app.services.pii_masker import mask_pii
 
 
 def compute_sha256(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _resolve_fact_chunk_id(
+    fact: ExtractedFactItem,
+    masked_blocks: list[ParsedBlock],
+    persisted_chunks: list[DocumentChunk],
+) -> UUID | None:
+    if not persisted_chunks:
+        return None
+
+    target_blk = (
+        masked_blocks[fact.source_block_index]
+        if fact.source_block_index is not None and 0 <= fact.source_block_index < len(masked_blocks)
+        else None
+    )
+
+    # 1. Exact table/section/page + value/metric match
+    if target_blk is not None:
+        for c in persisted_chunks:
+            if (
+                c.page_from == target_blk.page_from
+                and c.is_table == target_blk.is_table
+                and c.section == target_blk.section
+                and (fact.raw_value in c.text or fact.metric_name in c.text)
+            ):
+                return c.id
+        for c in persisted_chunks:
+            if c.page_from == target_blk.page_from and c.is_table == target_blk.is_table:
+                return c.id
+
+    # 2. Fallback by page + section / value
+    for c in persisted_chunks:
+        if c.page_from == fact.page and (fact.raw_value in c.text or fact.metric_name in c.text):
+            return c.id
+    for c in persisted_chunks:
+        if c.page_from == fact.page and c.section == fact.section:
+            return c.id
+    for c in persisted_chunks:
+        if c.page_from == fact.page:
+            return c.id
+
+    return persisted_chunks[0].id
 
 
 async def run_document_ingestion(document_id: UUID) -> None:
@@ -53,6 +95,7 @@ async def run_document_ingestion(document_id: UUID) -> None:
                             .where(
                                 Document.file_hash == doc.file_hash,
                                 Document.status == "ready",
+                                Document.parser_version == PARSER_VERSION,
                                 Document.is_public_filing == doc.is_public_filing,
                                 Document.id != doc.id,
                             )
@@ -74,6 +117,7 @@ async def run_document_ingestion(document_id: UUID) -> None:
                         doc.unit = cached_doc.unit
                         doc.page_count = cached_doc.page_count
                         doc.ocr_low_confidence = cached_doc.ocr_low_confidence
+                        doc.parser_version = PARSER_VERSION
 
                         src_chunks = list(
                             (
@@ -86,30 +130,35 @@ async def run_document_ingestion(document_id: UUID) -> None:
                             .scalars()
                             .all()
                         )
+                        chunk_id_map: dict[UUID, UUID] = {}
+                        cloned_chunks: list[tuple[UUID, DocumentChunk]] = []
                         for sc in src_chunks:
-                            db.add(
-                                DocumentChunk(
-                                    chunk_code=f"c_{str(doc.id)[:4]}_{sc.chunk_index + 1:04d}",
-                                    document_id=doc.id,
-                                    chunk_index=sc.chunk_index,
-                                    text=sc.text,
-                                    content_hash=sc.content_hash or compute_sha256(sc.text),
-                                    section=sc.section,
-                                    note_no=sc.note_no,
-                                    parent_path=sc.parent_path,
-                                    page_from=sc.page_from,
-                                    page_to=sc.page_to,
-                                    is_table=sc.is_table,
-                                    ocr_low_confidence=sc.ocr_low_confidence,
-                                    company=doc.company,
-                                    fiscal_year=doc.fiscal_year,
-                                    period=doc.period,
-                                    basis=doc.basis,
-                                    currency=doc.currency,
-                                    unit=doc.unit,
-                                    embedding=sc.embedding,
-                                )
+                            cloned = DocumentChunk(
+                                chunk_code=f"c_{str(doc.id)[:4]}_{sc.chunk_index + 1:04d}",
+                                document_id=doc.id,
+                                chunk_index=sc.chunk_index,
+                                text=sc.text,
+                                content_hash=sc.content_hash or compute_sha256(sc.text),
+                                section=sc.section,
+                                note_no=sc.note_no,
+                                parent_path=sc.parent_path,
+                                page_from=sc.page_from,
+                                page_to=sc.page_to,
+                                is_table=sc.is_table,
+                                ocr_low_confidence=sc.ocr_low_confidence,
+                                company=doc.company,
+                                fiscal_year=doc.fiscal_year,
+                                period=doc.period,
+                                basis=doc.basis,
+                                currency=doc.currency,
+                                unit=doc.unit,
+                                embedding=sc.embedding,
                             )
+                            db.add(cloned)
+                            cloned_chunks.append((sc.id, cloned))
+                        await db.flush()
+                        for old_id, new_chunk in cloned_chunks:
+                            chunk_id_map[old_id] = new_chunk.id
 
                         src_facts = list(
                             (
@@ -137,6 +186,7 @@ async def run_document_ingestion(document_id: UUID) -> None:
                                     includes_lease_liabilities=sf.includes_lease_liabilities,
                                     page=sf.page,
                                     section=sf.section,
+                                    chunk_id=chunk_id_map.get(sf.chunk_id) if sf.chunk_id else None,
                                 )
                             )
 
@@ -203,6 +253,7 @@ async def run_document_ingestion(document_id: UUID) -> None:
                 doc.unit = parsed.unit or doc.unit
                 doc.page_count = parsed.page_count
                 doc.ocr_low_confidence = parsed.ocr_low_confidence
+                doc.parser_version = PARSER_VERSION
                 doc.progress_pct = 45
                 doc.progress_message = (
                     f"Parsed {len(parsed.blocks)} blocks across {doc.page_count or '?'} pages; scrubbing PII..."
@@ -272,6 +323,8 @@ async def run_document_ingestion(document_id: UUID) -> None:
                     db.add(chunk_row)
                     persisted_chunks.append(chunk_row)
 
+                await db.flush()
+
                 for fact in parsed.facts:
                     db.add(
                         FinancialFact(
@@ -289,6 +342,7 @@ async def run_document_ingestion(document_id: UUID) -> None:
                             includes_lease_liabilities=fact.includes_lease_liabilities,
                             page=fact.page,
                             section=fact.section,
+                            chunk_id=_resolve_fact_chunk_id(fact, masked_blocks, persisted_chunks),
                         )
                     )
                 facts_count = len(parsed.facts)
