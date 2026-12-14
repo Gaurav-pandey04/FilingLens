@@ -12,7 +12,7 @@ flowchart LR
     API --> RAG["Guardrails + Rewriter + Hybrid RRF + Neural Reranker + Verifier"]
     API --> Memory["Chat Memory (6-Turn + Rolling Summary + Sliding Window)"]
     API --> Graph["LangGraph Claim Checker (HITL Checkpoint)"]
-    API --> Calc["Pure Python Ratio Calculator"]
+    API --> Calc["Pure Python Ratio Calculator & Balance Sheet Explorer"]
     API --> Notes["Analyst Note Generator"]
     Ingestion --> DB[("PostgreSQL 16 + pgvector")]
     RAG --> DB
@@ -35,9 +35,10 @@ flowchart LR
 1. **Upload & Validation (`POST /documents`):**
    - Validates file extension, magic bytes, file size, non-emptiness, and PDF readability/encryption before queuing, and computes SHA-256 `file_hash`.
 2. **Document-Level SHA-256 Cache:**
-   - If a `ready` document with the same `file_hash` and `is_public_filing` flag exists, its chunks, embeddings, and `FinancialFact` rows are cloned directly in PostgreSQL without re-parsing or re-embedding.
+   - If a `ready` document with the same `file_hash`, `is_public_filing` flag, and current `PARSER_VERSION` (`v2.0`) exists, its chunks, embeddings, and `FinancialFact` rows (including `chunk_id` links) are cloned directly in PostgreSQL without re-parsing or re-embedding. Existing filings can be re-extracted anytime via `POST /documents/{id}/reprocess`.
 3. **Layout-Aware Extraction (`asyncio.to_thread`):**
    - **Docling** parses PDFs into structured blocks with `page_from`, `page_to`, `section`, `note_no`, `parent_path`, and `is_table`, emitting live per-page progress (`progress_callback`) to PostgreSQL.
+   - **Table Fact Extraction (`parsers.py`):** Reads column headers to skip `Note` / `%` / `Sr. No` columns, extracts one `FinancialFact` per year column, detects `basis` and `unit` per section/table, and links each fact to its source `DocumentChunk` (`chunk_id`).
    - Scanned pages trigger OCR fallback and set `ocr_low_confidence` flags when confidence is low.
    - **XBRL Parser** extracts contexts (`consolidated` / `standalone`, period), units, and numeric facts into `FinancialFact` rows.
 4. **PII Masking (Pre-LLM / Pre-Embedding):**
@@ -69,6 +70,7 @@ flowchart LR
 
 - **LangGraph Claim Checker (`POST /claims/analyse` + `/resume`):** Stateful 3-step workflow with 1 HITL `interrupt()` checkpoint (guarded by `get_state` to prevent re-extraction on resume) and 2 decision branches (`verify` / `cancel`), producing `filename · section · p.X` citation labels.
 - **Deterministic Ratio Calculator (`POST /calculate`):** Pure Python (`Decimal`) calculations reading `FinancialFact` rows with strict `basis`/`currency` checks, `crore`/`lakh`/`million` normalization, automatic fiscal-year & prior-year detection, deterministic fact priority scoring, and `inputs_used` / `resolved_metrics` output.
+- **Balance Sheet Explorer (`GET /documents/{id}/balance-sheet`):** Pure-Python (`Decimal`) segment builder (`balance_sheet.py`) aggregating assets and funding (equity + liabilities) without double-counting subtotals and their parts, computing YoY changes, `unexplained_*` residuals, exceeding-total flags, and attaching `CitationDetail` from linked `DocumentChunk` rows.
 - **Analyst Notes (`POST /notes`, `PUT /notes/{id}`, `DELETE /notes/{id}`):** Editable Markdown notes resolving chunk citations to `filename · section · p.X` and automatically appending the 3 mandatory follow-up checks whenever any claim has verdict `does not match`.
 
 ---
@@ -77,9 +79,9 @@ flowchart LR
 
 - `User`: Authenticated user (`email`, `name`, `picture`, `password_hash`, `auth_provider`, `google_sub`).
 - `Workspace`: Per-user isolated workspace (`owner_id`, `name`, `is_default`).
-- `Document`: Upload metadata scoped to `workspace_id`, `file_hash`, ingestion status, `progress_pct`, `progress_message`, `skipped_chunks`, OCR flags, company/fiscal metadata.
+- `Document`: Upload metadata scoped to `workspace_id`, `file_hash`, `parser_version`, ingestion status, `progress_pct`, `progress_message`, `skipped_chunks`, OCR flags, company/fiscal metadata.
 - `DocumentChunk`: Chunk text, `content_hash`, structural metadata, `pgvector` embedding (`Vector(2048)`), `tsvector` FTS index.
-- `FinancialFact`: Normalized numeric line items extracted from tables and XBRL (with exclusion guards against sub-item collisions).
+- `FinancialFact`: Normalized numeric line items extracted from tables and XBRL (with exclusion guards against sub-item collisions and `chunk_id` linking to source `DocumentChunk`).
 - `ChatSession` & `ChatMessage`: Workspace-scoped persistent chat sessions (`id`, `workspace_id`, `title`, `document_ids`, `is_pinned`, `summary`, `summary_through_index`) and ordered messages (`role`, `content`, `response_json`).
 - `Answer`: Workspace-scoped chatbot audit log (`model`, `prompt_version`, `tokens`, `cost`, `latency_ms`, `retrieved_chunks`, `response_json`).
 - `ClaimAnalysis` & `AnalystNote`: Workspace-scoped LangGraph claim verification state and Markdown analyst notes.

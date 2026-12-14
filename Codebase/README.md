@@ -28,6 +28,7 @@
   - Clickable document-name citation pills opening a full-screen **Source Inspector** drawer that renders Markdown tables, headings, lists, and code blocks.
 - **LangGraph Claim Checker (`POST /claims/analyse`):** Component-by-component 3-step wizard with a human-in-the-loop checkpoint (without re-triggering extraction on resume) to review/edit extracted management claims before verifying them against reported filings (`matches filing`, `does not match`, `cannot determine`), showing `filename · section · p.X` citation pills.
 - **Deterministic Ratio Calculator (`POST /calculate`):** Pure Python (`Decimal`) calculations for Operating Margin, YoY Growth, Return on Equity, Debt to Equity, Current Ratio, and Free Cash Flow with strict basis/currency checks, unit normalization (`crore`, `lakh`, `million`), automatic fiscal-year detection, deterministic fact ranking, and `inputs_used` transparency.
+- **Balance Sheet Explorer (`GET /documents/{id}/balance-sheet`):** Interactive **Recharts** visualization of **"What it owns (Assets)"** and **"How it is funded (Equity & Liabilities)"** comparing current vs. prior fiscal year, with `"Unexplained"` residual tracking, exceeding-total safety warnings, `"Not found"` for missing line items, clickable segments & table rows opening **Source Inspector**, and **"Ask about this"** chat handoff.
 - **Analyst Notes (`POST /notes`, `PUT /notes/{id}`, `DELETE /notes/{id}`):** Fixed-frame workspace with scrollable content, Preview/Edit/Split Markdown views, inline rename & confirmed delete in the sidebar, human-readable source citations, and 3 mandatory follow-up checks on mismatches.
 - **Opik Observability:** End-to-end tracing across guardrails, query rewriting, embeddings, retrieval, reranking, QA generation/verification, and LangGraph claim checking.
 
@@ -35,7 +36,7 @@
 
 ## Tech Stack
 
-- **Frontend:** React + Vite (JavaScript `.jsx`, no TypeScript), CSS Modules (`*.module.css`) with Light Mode 60-30-10 design tokens, Axios service layer (`src/services/`)
+- **Frontend:** React + Vite (JavaScript `.jsx`, no TypeScript), CSS Modules (`*.module.css`) with Light Mode 60-30-10 design tokens, Recharts, Axios service layer (`src/services/`)
 - **Backend:** Python 3.11+, FastAPI, Pydantic v2, SQLAlchemy 2.0 (async)
 - **Database:** PostgreSQL 16 (`pgvector/pgvector:pg16`) with `pgvector` + PostgreSQL Full-Text Search
 - **Document Parsing:** Docling (PDF layout, tables, OCR fallback) + `lxml` (XBRL)
