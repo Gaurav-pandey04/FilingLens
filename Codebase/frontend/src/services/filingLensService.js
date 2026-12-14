@@ -51,9 +51,10 @@ export const chatService = {
 };
 
 export const claimService = {
-  startClaimAnalysis: (payload) => apiClient.post("/claims/analyse", payload),
+  startClaimAnalysis: (payload) =>
+    apiClient.post("/claims/analyse", payload, { timeout: 240000 }),
   resumeClaimAnalysis: (analysisId, payload) =>
-    apiClient.post(`/claims/${analysisId}/resume`, payload),
+    apiClient.post(`/claims/${analysisId}/resume`, payload, { timeout: 240000 }),
   listClaimAnalyses: () => apiClient.get("/claims"),
 };
 

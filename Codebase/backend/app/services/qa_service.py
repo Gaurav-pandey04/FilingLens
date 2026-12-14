@@ -25,14 +25,23 @@ def is_out_of_scope_query(query: str) -> str | None:
     return reason if intent != "financial_qa" else None
 
 
-def get_chat_llm(temperature: float = 0.0) -> ChatOpenAI:
-    return ChatOpenAI(
-        model=settings.LLM_MODEL_NAME,
-        openai_api_key=settings.LLM_API_KEY or "missing-key",
-        openai_api_base=settings.LLM_BASE_URL,
-        temperature=temperature,
-        timeout=45,
-    )
+def get_chat_llm(
+    temperature: float = 0.0,
+    *,
+    timeout: int = 90,
+    max_tokens: int | None = None,
+) -> ChatOpenAI:
+    kwargs: dict = {
+        "model": settings.LLM_MODEL_NAME,
+        "openai_api_key": settings.LLM_API_KEY or "missing-key",
+        "openai_api_base": settings.LLM_BASE_URL,
+        "temperature": temperature,
+        "timeout": timeout,
+        "max_retries": 2,
+    }
+    if max_tokens is not None:
+        kwargs["max_tokens"] = max_tokens
+    return ChatOpenAI(**kwargs)
 
 
 def get_verifier_llm() -> ChatOpenAI:
