@@ -152,7 +152,7 @@ export default function DocumentsView({ documents, onRefresh, loadError = "" }) 
         </button>
       </div>
 
-      <div className={styles.card}>
+      <div className={styles.card} data-tour="documents-upload">
         <div className={styles.metaGrid}>
           <input
             type="text"
@@ -188,7 +188,6 @@ export default function DocumentsView({ documents, onRefresh, loadError = "" }) 
         </div>
 
         <div
-          data-tour="documents-upload"
           onDragOver={(e) => {
             e.preventDefault();
             setDragging(true);

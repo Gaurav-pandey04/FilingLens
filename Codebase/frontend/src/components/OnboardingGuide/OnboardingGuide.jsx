@@ -57,16 +57,16 @@ const GUIDE_STEPS = [
     tab: "documents",
     target: "documents-upload",
     fallbackTarget: "nav-documents",
-    locationLabel: "Documents Tab → Upload Dropzone",
+    locationLabel: "Documents Tab → Upload & Metadata Bar",
     icon: UploadCloud,
     title: "Step 3 · Upload Financial Filings",
     tagline:
-      "Drag & drop PDFs or XBRL filings to start layout-aware parsing, PII scrubbing, semantic chunking, and embedding.",
+      "Tag your filing's Company, Fiscal Year, and Basis, then drop PDF or XBRL files to start ingestion.",
     highlights: [
-      "Set Company, Fiscal Year, and Basis (Consolidated vs. Standalone) before uploading.",
-      "Watch live stage progress (Queued → Parsing → Chunking → Embedding → Ready) with page-level updates.",
+      "PDFs are parsed with Docling (+ OCR fallback for scans); XBRL filings extract structured tags directly.",
+      "PII is scrubbed locally before semantic chunking and embedding, with live stage & page progress.",
     ],
-    nextHint: "Once processed, inspect your filings and extracted facts below.",
+    nextHint: "Once Ready, inspect your filings and extracted facts below.",
   },
   {
     id: "facts",
@@ -158,8 +158,8 @@ const GUIDE_STEPS = [
 function computePlacement(rect, cardEl) {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
-  const cardW = cardEl?.offsetWidth || Math.min(448, vw - 32);
-  const cardH = Math.min(cardEl?.offsetHeight || 470, vh - 32);
+  const cardW = cardEl?.offsetWidth || Math.min(408, vw - 32);
+  const cardH = Math.min(cardEl?.offsetHeight || 410, vh - 32);
   const gap = 14;
 
   const clampTop = (t) => Math.max(16, Math.min(t, vh - cardH - 16));
@@ -172,30 +172,31 @@ function computePlacement(rect, cardEl) {
       arrow: "left",
     };
   }
-  if (rect.bottom + gap + cardH < vh - 16) {
+  if (rect.bottom + gap + cardH <= vh - 16) {
     return {
       top: clampTop(rect.bottom + gap),
       left: clampLeft(rect.left),
       arrow: "top",
     };
   }
-  if (rect.top - gap - cardH > 16) {
+  if (rect.top - gap - cardH >= 16) {
     return {
       top: clampTop(rect.top - gap - cardH),
       left: clampLeft(rect.left),
       arrow: "bottom",
     };
   }
-  if (rect.right + gap + cardW < vw - 16) {
+  if (rect.right + gap + cardW <= vw - 16) {
     return {
       top: clampTop(rect.top),
       left: clampLeft(rect.right + gap),
       arrow: "left",
     };
   }
+  // Dock cleanly in bottom-right corner so wide cards (like Step 3 Upload) remain unobstructed
   return {
-    top: clampTop((vh - cardH) / 2),
-    left: clampLeft((vw - cardW) / 2),
+    top: clampTop(vh - cardH - 20),
+    left: clampLeft(vw - cardW - 20),
     arrow: null,
   };
 }
@@ -252,13 +253,15 @@ export default function OnboardingGuide({ open, onNavigateTab, onComplete }) {
     if (step.tab) {
       onNavigateTab?.(step.tab);
     }
-    const timer = setTimeout(measureTarget, 90);
+    const timer1 = setTimeout(measureTarget, 80);
+    const timer2 = setTimeout(measureTarget, 180);
     window.addEventListener("resize", measureTarget);
     return () => {
-      clearTimeout(timer);
+      clearTimeout(timer1);
+      clearTimeout(timer2);
       window.removeEventListener("resize", measureTarget);
     };
-  }, [open, step.tab, onNavigateTab, measureTarget]);
+  }, [open, stepIdx, step.tab, onNavigateTab, measureTarget]);
 
   useEffect(() => {
     if (!open) return undefined;
