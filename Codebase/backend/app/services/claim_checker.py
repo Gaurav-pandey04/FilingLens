@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.observability import get_opik_callbacks, track_ai
-from app.models.entities import ClaimAnalysis, DocumentChunk, FinancialFact
+from app.models.entities import ClaimAnalysis, Document, DocumentChunk, FinancialFact
 from app.schemas import ClaimResumeRequest, ExtractedClaim
 from app.services.pii_masker import mask_pii
 from app.services.qa_service import get_chat_llm
@@ -123,6 +123,7 @@ async def start_claim_analysis(
     document_id: UUID | None = None,
     claim_text: str | None = None,
     reference_document_ids: list[UUID],
+    workspace_id: UUID | None = None,
 ) -> ClaimAnalysis:
     if document_id is not None:
         chunks = list(
@@ -143,6 +144,7 @@ async def start_claim_analysis(
         thread_seed = f"claim_text_{len(doc_text)}"
 
     analysis = ClaimAnalysis(
+        workspace_id=workspace_id,
         document_id=document_id,
         reference_document_ids=[str(d) for d in reference_document_ids],
         thread_id=thread_seed,
@@ -219,6 +221,12 @@ async def resume_claim_analysis(
     await db.commit()
 
     ref_ids = [UUID(x) for x in analysis.reference_document_ids]
+    doc_stmt = select(Document.id, Document.filename)
+    if ref_ids:
+        doc_stmt = doc_stmt.where(Document.id.in_(ref_ids))
+    doc_names: dict[UUID, str] = {
+        row[0]: row[1] for row in (await db.execute(doc_stmt)).all()
+    }
     llm = get_chat_llm(temperature=0.0)
     verified_results: list[dict[str, Any]] = []
 
@@ -228,6 +236,7 @@ async def resume_claim_analysis(
             db,
             query=query,
             document_ids=ref_ids or None,
+            workspace_id=analysis.workspace_id,
             top_k=5,
         )
         retrieved = retrieval.chunks
@@ -303,6 +312,7 @@ async def resume_claim_analysis(
         citations = []
         for cid in cited:
             ch = chunk_lookup[cid]
+            filename = doc_names.get(ch.document_id, "Filing")
             p_from = ch.page_from or 1
             p_to = ch.page_to or p_from
             page_str = f"p.{p_from}" if p_from == p_to else f"p.{p_from}-{p_to}"
@@ -310,10 +320,10 @@ async def resume_claim_analysis(
             citations.append(
                 {
                     "chunk_id": cid,
-                    "filename": ch.filename,
+                    "filename": filename,
                     "section": sec,
                     "page": p_from,
-                    "label": f"{ch.filename} · {sec} · {page_str}",
+                    "label": f"{filename} · {sec} · {page_str}",
                 }
             )
         verdict = verdict_obj.get("verdict", "cannot determine")

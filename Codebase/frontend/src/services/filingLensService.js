@@ -1,5 +1,12 @@
 import apiClient from "./apiClient";
 
+export const workspaceService = {
+  listWorkspaces: () => apiClient.get("/workspaces"),
+  createWorkspace: (payload) => apiClient.post("/workspaces", payload),
+  updateWorkspace: (id, payload) => apiClient.patch(`/workspaces/${id}`, payload),
+  deleteWorkspace: (id) => apiClient.delete(`/workspaces/${id}`),
+};
+
 export const documentService = {
   listDocuments: () => apiClient.get("/documents"),
 

@@ -210,7 +210,7 @@ export default function ClaimCheckerView({ documents, onNoteCreated }) {
         </p>
       </div>
 
-      <div className={styles.stepper}>
+      <div className={styles.stepper} data-tour="claims-stepper">
         <div
           className={`${styles.stepItem} ${
             currentStep === 1 ? styles.stepActive : styles.stepDone

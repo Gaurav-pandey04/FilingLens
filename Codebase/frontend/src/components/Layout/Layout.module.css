@@ -113,6 +113,185 @@
   overflow-y: auto;
 }
 
+.workspaceSection {
+  padding: 0.625rem 0.625rem 0.25rem;
+  border-bottom: 1px solid var(--border-color);
+  position: relative;
+}
+
+.workspaceTrigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.5rem 0.625rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--border-color);
+  background-color: var(--bg-surface);
+  color: var(--ink-primary);
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.workspaceTrigger:hover {
+  border-color: var(--brand-emerald);
+}
+
+.workspaceTriggerCollapsed {
+  justify-content: center;
+  padding: 0.5rem;
+}
+
+.workspaceTriggerLeft {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.workspaceLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workspaceMenu {
+  margin-top: 0.375rem;
+  padding: 0.375rem;
+  border-radius: 0.625rem;
+  border: 1px solid var(--border-color);
+  background-color: var(--bg-surface);
+  box-shadow: 0 10px 15px -3px rgba(15, 23, 42, 0.1);
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.workspaceList {
+  max-height: 10rem;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+
+.workspaceRow {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  border-radius: 0.375rem;
+}
+
+.workspaceRow:hover {
+  background-color: var(--bg-panel);
+}
+
+.workspaceRowActive {
+  background-color: #F0FDFA;
+}
+
+.workspaceSelectBtn {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  padding: 0.375rem 0.5rem;
+  text-align: left;
+  font-size: 0.75rem;
+  color: var(--ink-primary);
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  cursor: pointer;
+}
+
+.workspaceSelectBtnActive {
+  color: var(--brand-emerald);
+  font-weight: 600;
+}
+
+.workspaceRowActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.125rem;
+  padding-right: 0.25rem;
+}
+
+.wsIconBtn {
+  border: none;
+  background: transparent;
+  padding: 0.25rem;
+  border-radius: 0.25rem;
+  color: var(--ink-secondary);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.wsIconBtn:hover {
+  background-color: var(--bg-canvas);
+  color: var(--ink-primary);
+}
+
+.wsDeleteBtn:hover {
+  color: var(--danger-red);
+}
+
+.wsInlineForm {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.1875rem 0.25rem;
+}
+
+.wsInput {
+  flex: 1;
+  min-width: 0;
+  padding: 0.3125rem 0.4375rem;
+  border-radius: 0.375rem;
+  border: 1px solid var(--border-color);
+  background-color: var(--bg-canvas);
+  font-size: 0.75rem;
+  color: var(--ink-primary);
+}
+
+.wsInput:focus {
+  outline: none;
+  border-color: var(--brand-emerald);
+}
+
+.wsCreateRow {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding-top: 0.25rem;
+  border-top: 1px solid var(--border-color);
+}
+
+.wsAddBtn {
+  padding: 0.3125rem 0.5rem;
+  border-radius: 0.375rem;
+  border: none;
+  background-color: var(--brand-emerald);
+  color: #FFFFFF;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.wsIconXs {
+  width: 0.8125rem;
+  height: 0.8125rem;
+  flex-shrink: 0;
+}
+
 .navButton {
   width: 100%;
   display: flex;

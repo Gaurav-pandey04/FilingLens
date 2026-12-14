@@ -5,6 +5,24 @@ from uuid import UUID
 from pydantic import BaseModel, Field, field_validator
 
 
+class WorkspaceCreateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=128)
+
+
+class WorkspaceUpdateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=128)
+
+
+class WorkspaceResponse(BaseModel):
+    id: UUID
+    name: str
+    is_default: bool = False
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
 class DocumentResponse(BaseModel):
     id: UUID
     filename: str

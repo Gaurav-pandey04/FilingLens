@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.observability import get_opik_callbacks, track_ai
-from app.models.entities import DocumentChunk, FinancialFact
+from app.models.entities import Document, DocumentChunk, FinancialFact
 from app.services.embeddings import embed_query
 from app.services.query_rewriter import deterministic_keywords
 
@@ -107,6 +107,7 @@ async def hybrid_retrieve(
     query: str,
     keywords: list[str] | None = None,
     document_ids: list[UUID] | None = None,
+    workspace_id: UUID | None = None,
     company: str | None = None,
     fiscal_year: str | None = None,
     top_k: int = 8,
@@ -128,6 +129,10 @@ async def hybrid_retrieve(
     if document_ids:
         chunk_filters.append(DocumentChunk.document_id.in_(document_ids))
         fact_filters.append(FinancialFact.document_id.in_(document_ids))
+    elif workspace_id is not None:
+        ws_doc_subq = select(Document.id).where(Document.workspace_id == workspace_id)
+        chunk_filters.append(DocumentChunk.document_id.in_(ws_doc_subq))
+        fact_filters.append(FinancialFact.document_id.in_(ws_doc_subq))
     if company:
         chunk_filters.append(DocumentChunk.company.ilike(f"%{company}%"))
         fact_filters.append(FinancialFact.company.ilike(f"%{company}%"))

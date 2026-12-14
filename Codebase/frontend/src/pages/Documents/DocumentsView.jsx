@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { UploadCloud, Trash2, RefreshCw, AlertCircle, CheckCircle2, Clock, Loader2, RotateCcw, AlertTriangle } from "lucide-react";
 import { documentService } from "../../services/filingLensService";
 import FactsInspector from "../../components/FactsInspector/FactsInspector";
+import ConfirmModal from "../../components/ConfirmModal/ConfirmModal";
 import styles from "./DocumentsView.module.css";
 
 const PIPELINE_STAGES = [
@@ -88,14 +89,22 @@ export default function DocumentsView({ documents, onRefresh, loadError = "" }) 
     }
   }
 
-  async function handleDelete(id) {
+  const [docToDelete, setDocToDelete] = useState(null);
+  const [deletingDoc, setDeletingDoc] = useState(false);
+
+  async function confirmDeleteDoc() {
+    if (!docToDelete) return;
     setError("");
+    setDeletingDoc(true);
     try {
-      await documentService.deleteUpload(id);
-      if (selectedFacts?.docId === id) setSelectedFacts(null);
+      await documentService.deleteUpload(docToDelete.id);
+      if (selectedFacts?.docId === docToDelete.id) setSelectedFacts(null);
+      setDocToDelete(null);
       await onRefresh();
     } catch (err) {
       setError(err.message);
+    } finally {
+      setDeletingDoc(false);
     }
   }
 
@@ -179,6 +188,7 @@ export default function DocumentsView({ documents, onRefresh, loadError = "" }) 
         </div>
 
         <div
+          data-tour="documents-upload"
           onDragOver={(e) => {
             e.preventDefault();
             setDragging(true);
@@ -266,7 +276,7 @@ export default function DocumentsView({ documents, onRefresh, loadError = "" }) 
         );
       })}
 
-      <div className={styles.tableCard}>
+      <div className={styles.tableCard} data-tour="documents-table">
         <table className={styles.table}>
           <thead className={styles.thead}>
             <tr>
@@ -356,7 +366,7 @@ export default function DocumentsView({ documents, onRefresh, loadError = "" }) 
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleDelete(doc.id)}
+                      onClick={() => setDocToDelete(doc)}
                       aria-label={`Delete ${doc.filename}`}
                       className={styles.deleteBtn}
                     >
@@ -409,6 +419,17 @@ export default function DocumentsView({ documents, onRefresh, loadError = "" }) 
           onClose={() => setSelectedFacts(null)}
         />
       )}
+
+      <ConfirmModal
+        open={Boolean(docToDelete)}
+        title="Delete Document"
+        message="Deleting this document permanently removes its uploaded file, chunks, embeddings, financial facts, and audit traces from this workspace."
+        targetName={docToDelete?.filename || ""}
+        confirmLabel="Delete Document"
+        busy={deletingDoc}
+        onCancel={() => setDocToDelete(null)}
+        onConfirm={confirmDeleteDoc}
+      />
     </div>
   );
 }

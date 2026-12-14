@@ -2,13 +2,13 @@ import hashlib
 from pathlib import Path
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Header, HTTPException, UploadFile, status
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.database import get_db
-from app.models.entities import AnalystNote, Answer, ChatSession, ClaimAnalysis, Document, FinancialFact
+from app.models.entities import AnalystNote, Answer, ChatSession, ClaimAnalysis, Document, FinancialFact, Workspace
 from app.schemas import (
     AnalystNoteResponse,
     AskRequest,
@@ -26,6 +26,9 @@ from app.schemas import (
     FinancialFactResponse,
     NoteCreateRequest,
     NoteUpdateRequest,
+    WorkspaceCreateRequest,
+    WorkspaceResponse,
+    WorkspaceUpdateRequest,
 )
 from app.services.calculator import calculate_ratios_from_db
 from app.services.claim_checker import resume_claim_analysis, start_claim_analysis
@@ -37,9 +40,101 @@ from app.services.validation import validate_upload
 router = APIRouter()
 
 
+async def get_active_workspace_id(
+    x_workspace_id: str | None = Header(default=None, alias="X-Workspace-Id"),
+    db: AsyncSession = Depends(get_db),
+) -> UUID:
+    if x_workspace_id:
+        try:
+            ws_uuid = UUID(x_workspace_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="Invalid X-Workspace-Id header") from exc
+        ws = (await db.execute(select(Workspace).where(Workspace.id == ws_uuid))).scalar_one_or_none()
+        if not ws:
+            raise HTTPException(status_code=404, detail="Workspace not found")
+        return ws.id
+
+    default_ws = (
+        await db.execute(
+            select(Workspace).order_by(Workspace.is_default.desc(), Workspace.created_at.asc()).limit(1)
+        )
+    ).scalar_one_or_none()
+    if default_ws is None:
+        default_ws = Workspace(name="Default Workspace", is_default=True)
+        db.add(default_ws)
+        await db.commit()
+        await db.refresh(default_ws)
+    return default_ws.id
+
+
 @router.get("/health")
 async def health() -> dict[str, str]:
     return {"status": "ok", "service": settings.APP_NAME}
+
+
+@router.get("/workspaces", response_model=list[WorkspaceResponse])
+async def list_workspaces(db: AsyncSession = Depends(get_db)):
+    rows = (
+        await db.execute(
+            select(Workspace).order_by(Workspace.is_default.desc(), Workspace.created_at.asc())
+        )
+    ).scalars().all()
+    if not rows:
+        default_ws = Workspace(name="Default Workspace", is_default=True)
+        db.add(default_ws)
+        await db.commit()
+        await db.refresh(default_ws)
+        return [default_ws]
+    return list(rows)
+
+
+@router.post("/workspaces", response_model=WorkspaceResponse, status_code=status.HTTP_201_CREATED)
+async def create_workspace(req: WorkspaceCreateRequest, db: AsyncSession = Depends(get_db)):
+    ws = Workspace(name=req.name.strip(), is_default=False)
+    db.add(ws)
+    await db.commit()
+    await db.refresh(ws)
+    return ws
+
+
+@router.patch("/workspaces/{workspace_id}", response_model=WorkspaceResponse)
+async def update_workspace(
+    workspace_id: UUID,
+    req: WorkspaceUpdateRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    ws = (await db.execute(select(Workspace).where(Workspace.id == workspace_id))).scalar_one_or_none()
+    if not ws:
+        raise HTTPException(status_code=404, detail="Workspace not found")
+    ws.name = req.name.strip()
+    await db.commit()
+    await db.refresh(ws)
+    return ws
+
+
+@router.delete("/workspaces/{workspace_id}")
+async def delete_workspace(workspace_id: UUID, db: AsyncSession = Depends(get_db)):
+    all_ws = (await db.execute(select(Workspace))).scalars().all()
+    target = next((w for w in all_ws if w.id == workspace_id), None)
+    if not target:
+        raise HTTPException(status_code=404, detail="Workspace not found")
+    if len(all_ws) <= 1:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cannot delete the only remaining workspace.",
+        )
+
+    docs = (
+        await db.execute(select(Document).where(Document.workspace_id == workspace_id))
+    ).scalars().all()
+    for doc in docs:
+        fp = Path(doc.file_path)
+        if fp.exists():
+            fp.unlink(missing_ok=True)
+
+    await db.delete(target)
+    await db.commit()
+    return {"deleted": True, "id": str(workspace_id)}
 
 
 @router.post("/documents", response_model=DocumentResponse, status_code=status.HTTP_202_ACCEPTED)
@@ -50,6 +145,7 @@ async def upload_document(
     company: str | None = Form(None),
     fiscal_year: str | None = Form(None),
     basis: str = Form("consolidated"),
+    workspace_id: UUID = Depends(get_active_workspace_id),
     db: AsyncSession = Depends(get_db),
 ):
     content = await file.read()
@@ -64,6 +160,7 @@ async def upload_document(
 
     doc = Document(
         id=doc_id,
+        workspace_id=workspace_id,
         filename=safe_name,
         file_type=file_type,
         file_path=str(dest_path),
@@ -86,14 +183,31 @@ async def upload_document(
 
 
 @router.get("/documents", response_model=list[DocumentResponse])
-async def list_documents(db: AsyncSession = Depends(get_db)):
-    rows = (await db.execute(select(Document).order_by(Document.created_at.desc()))).scalars().all()
+async def list_documents(
+    workspace_id: UUID = Depends(get_active_workspace_id),
+    db: AsyncSession = Depends(get_db),
+):
+    rows = (
+        await db.execute(
+            select(Document)
+            .where(Document.workspace_id == workspace_id)
+            .order_by(Document.created_at.desc())
+        )
+    ).scalars().all()
     return list(rows)
 
 
 @router.get("/documents/{document_id}", response_model=DocumentResponse)
-async def get_document(document_id: UUID, db: AsyncSession = Depends(get_db)):
-    doc = (await db.execute(select(Document).where(Document.id == document_id))).scalar_one_or_none()
+async def get_document(
+    document_id: UUID,
+    workspace_id: UUID = Depends(get_active_workspace_id),
+    db: AsyncSession = Depends(get_db),
+):
+    doc = (
+        await db.execute(
+            select(Document).where(Document.id == document_id, Document.workspace_id == workspace_id)
+        )
+    ).scalar_one_or_none()
     if not doc:
         raise HTTPException(status_code=404, detail="Document not found")
     return doc
@@ -103,9 +217,14 @@ async def get_document(document_id: UUID, db: AsyncSession = Depends(get_db)):
 async def retry_document(
     document_id: UUID,
     background_tasks: BackgroundTasks,
+    workspace_id: UUID = Depends(get_active_workspace_id),
     db: AsyncSession = Depends(get_db),
 ):
-    doc = (await db.execute(select(Document).where(Document.id == document_id))).scalar_one_or_none()
+    doc = (
+        await db.execute(
+            select(Document).where(Document.id == document_id, Document.workspace_id == workspace_id)
+        )
+    ).scalar_one_or_none()
     if not doc:
         raise HTTPException(status_code=404, detail="Document not found")
     if doc.status not in {"failed", "queued"}:
@@ -130,15 +249,30 @@ async def retry_document(
 
 
 @router.get("/documents/{document_id}/facts", response_model=list[FinancialFactResponse])
-async def get_document_facts(document_id: UUID, db: AsyncSession = Depends(get_db)):
+async def get_document_facts(
+    document_id: UUID,
+    workspace_id: UUID = Depends(get_active_workspace_id),
+    db: AsyncSession = Depends(get_db),
+):
+    doc = (
+        await db.execute(
+            select(Document.id).where(Document.id == document_id, Document.workspace_id == workspace_id)
+        )
+    ).scalar_one_or_none()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found")
     rows = (
         await db.execute(select(FinancialFact).where(FinancialFact.document_id == document_id))
     ).scalars().all()
     return list(rows)
 
 
-async def _erase_upload(upload_id: UUID, db: AsyncSession) -> dict[str, str]:
-    doc = (await db.execute(select(Document).where(Document.id == upload_id))).scalar_one_or_none()
+async def _erase_upload(upload_id: UUID, workspace_id: UUID, db: AsyncSession) -> dict[str, str]:
+    doc = (
+        await db.execute(
+            select(Document).where(Document.id == upload_id, Document.workspace_id == workspace_id)
+        )
+    ).scalar_one_or_none()
     if not doc:
         raise HTTPException(status_code=404, detail="Upload not found")
 
@@ -147,7 +281,9 @@ async def _erase_upload(upload_id: UUID, db: AsyncSession) -> dict[str, str]:
         file_path.unlink(missing_ok=True)
 
     # Erase Answer audit traces referencing this document ID
-    all_answers = (await db.execute(select(Answer))).scalars().all()
+    all_answers = (
+        await db.execute(select(Answer).where(Answer.workspace_id == workspace_id))
+    ).scalars().all()
     uid_str = str(upload_id)
     for ans in all_answers:
         if uid_str in (ans.document_ids or []):
@@ -159,24 +295,44 @@ async def _erase_upload(upload_id: UUID, db: AsyncSession) -> dict[str, str]:
 
 
 @router.delete("/uploads/{upload_id}")
-async def delete_upload(upload_id: UUID, db: AsyncSession = Depends(get_db)):
-    return await _erase_upload(upload_id, db)
+async def delete_upload(
+    upload_id: UUID,
+    workspace_id: UUID = Depends(get_active_workspace_id),
+    db: AsyncSession = Depends(get_db),
+):
+    return await _erase_upload(upload_id, workspace_id, db)
 
 
 @router.delete("/documents/{upload_id}")
-async def delete_document_alias(upload_id: UUID, db: AsyncSession = Depends(get_db)):
-    return await _erase_upload(upload_id, db)
+async def delete_document_alias(
+    upload_id: UUID,
+    workspace_id: UUID = Depends(get_active_workspace_id),
+    db: AsyncSession = Depends(get_db),
+):
+    return await _erase_upload(upload_id, workspace_id, db)
 
 
 @router.post("/chats", response_model=ChatSessionResponse, status_code=status.HTTP_201_CREATED)
-async def create_chat_session(req: ChatSessionCreateRequest, db: AsyncSession = Depends(get_db)):
+async def create_chat_session(
+    req: ChatSessionCreateRequest,
+    workspace_id: UUID = Depends(get_active_workspace_id),
+    db: AsyncSession = Depends(get_db),
+):
     docs = list(
-        (await db.execute(select(Document).where(Document.id.in_(req.document_ids)))).scalars().all()
+        (
+            await db.execute(
+                select(Document).where(
+                    Document.id.in_(req.document_ids),
+                    Document.workspace_id == workspace_id,
+                )
+            )
+        ).scalars().all()
     )
     if len(docs) != len(set(req.document_ids)):
-        raise HTTPException(status_code=404, detail="One or more selected documents were not found.")
+        raise HTTPException(status_code=404, detail="One or more selected documents were not found in this workspace.")
 
     session = ChatSession(
+        workspace_id=workspace_id,
         title="New Financial Chat",
         document_ids=[str(d) for d in req.document_ids],
     )
@@ -187,10 +343,15 @@ async def create_chat_session(req: ChatSessionCreateRequest, db: AsyncSession = 
 
 
 @router.get("/chats", response_model=list[ChatSessionResponse])
-async def list_chat_sessions(db: AsyncSession = Depends(get_db)):
+async def list_chat_sessions(
+    workspace_id: UUID = Depends(get_active_workspace_id),
+    db: AsyncSession = Depends(get_db),
+):
     rows = (
         await db.execute(
-            select(ChatSession).order_by(ChatSession.is_pinned.desc(), ChatSession.updated_at.desc())
+            select(ChatSession)
+            .where(ChatSession.workspace_id == workspace_id)
+            .order_by(ChatSession.is_pinned.desc(), ChatSession.updated_at.desc())
         )
     ).scalars().all()
     return list(rows)
@@ -200,9 +361,14 @@ async def list_chat_sessions(db: AsyncSession = Depends(get_db)):
 async def update_chat_session(
     chat_id: UUID,
     req: ChatSessionUpdateRequest,
+    workspace_id: UUID = Depends(get_active_workspace_id),
     db: AsyncSession = Depends(get_db),
 ):
-    session = (await db.execute(select(ChatSession).where(ChatSession.id == chat_id))).scalar_one_or_none()
+    session = (
+        await db.execute(
+            select(ChatSession).where(ChatSession.id == chat_id, ChatSession.workspace_id == workspace_id)
+        )
+    ).scalar_one_or_none()
     if not session:
         raise HTTPException(status_code=404, detail="Chat session not found")
     if req.title is not None:
@@ -215,13 +381,17 @@ async def update_chat_session(
 
 
 @router.get("/chats/{chat_id}", response_model=ChatSessionDetailResponse)
-async def get_chat_session(chat_id: UUID, db: AsyncSession = Depends(get_db)):
+async def get_chat_session(
+    chat_id: UUID,
+    workspace_id: UUID = Depends(get_active_workspace_id),
+    db: AsyncSession = Depends(get_db),
+):
     from sqlalchemy.orm import selectinload
 
     session = (
         await db.execute(
             select(ChatSession)
-            .where(ChatSession.id == chat_id)
+            .where(ChatSession.id == chat_id, ChatSession.workspace_id == workspace_id)
             .options(selectinload(ChatSession.messages))
         )
     ).scalar_one_or_none()
@@ -231,8 +401,16 @@ async def get_chat_session(chat_id: UUID, db: AsyncSession = Depends(get_db)):
 
 
 @router.delete("/chats/{chat_id}")
-async def delete_chat_session(chat_id: UUID, db: AsyncSession = Depends(get_db)):
-    session = (await db.execute(select(ChatSession).where(ChatSession.id == chat_id))).scalar_one_or_none()
+async def delete_chat_session(
+    chat_id: UUID,
+    workspace_id: UUID = Depends(get_active_workspace_id),
+    db: AsyncSession = Depends(get_db),
+):
+    session = (
+        await db.execute(
+            select(ChatSession).where(ChatSession.id == chat_id, ChatSession.workspace_id == workspace_id)
+        )
+    ).scalar_one_or_none()
     if not session:
         raise HTTPException(status_code=404, detail="Chat session not found")
     await db.delete(session)
@@ -241,7 +419,22 @@ async def delete_chat_session(chat_id: UUID, db: AsyncSession = Depends(get_db))
 
 
 @router.post("/ask", response_model=AskResponse)
-async def ask_chatbot(req: AskRequest, db: AsyncSession = Depends(get_db)):
+async def ask_chatbot(
+    req: AskRequest,
+    workspace_id: UUID = Depends(get_active_workspace_id),
+    db: AsyncSession = Depends(get_db),
+):
+    if req.document_ids:
+        ws_docs = (
+            await db.execute(
+                select(Document.id).where(
+                    Document.id.in_(req.document_ids),
+                    Document.workspace_id == workspace_id,
+                )
+            )
+        ).scalars().all()
+        if len(ws_docs) != len(set(req.document_ids)):
+            raise HTTPException(status_code=404, detail="One or more selected documents were not found in this workspace.")
     try:
         return await answer_question(
             db,
@@ -250,27 +443,48 @@ async def ask_chatbot(req: AskRequest, db: AsyncSession = Depends(get_db)):
             chat_id=req.chat_id,
             company=req.company,
             fiscal_year=req.fiscal_year,
+            workspace_id=workspace_id,
         )
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 @router.post("/claims/analyse", response_model=ClaimAnalysisResponse)
-async def analyse_claims(req: ClaimAnalyseRequest, db: AsyncSession = Depends(get_db)):
+async def analyse_claims(
+    req: ClaimAnalyseRequest,
+    workspace_id: UUID = Depends(get_active_workspace_id),
+    db: AsyncSession = Depends(get_db),
+):
     if req.document_id is None and not (req.claim_text or "").strip():
         raise HTTPException(
             status_code=422,
             detail="Provide either a source document_id or pasted claim_text.",
         )
     if req.document_id is not None:
-        doc = (await db.execute(select(Document).where(Document.id == req.document_id))).scalar_one_or_none()
+        doc = (
+            await db.execute(
+                select(Document).where(Document.id == req.document_id, Document.workspace_id == workspace_id)
+            )
+        ).scalar_one_or_none()
         if not doc:
             raise HTTPException(status_code=404, detail="Document not found")
+    if req.reference_document_ids:
+        ref_docs = (
+            await db.execute(
+                select(Document.id).where(
+                    Document.id.in_(req.reference_document_ids),
+                    Document.workspace_id == workspace_id,
+                )
+            )
+        ).scalars().all()
+        if len(ref_docs) != len(set(req.reference_document_ids)):
+            raise HTTPException(status_code=404, detail="One or more reference documents were not found in this workspace.")
     return await start_claim_analysis(
         db,
         document_id=req.document_id,
         claim_text=req.claim_text,
         reference_document_ids=req.reference_document_ids,
+        workspace_id=workspace_id,
     )
 
 
@@ -278,8 +492,19 @@ async def analyse_claims(req: ClaimAnalyseRequest, db: AsyncSession = Depends(ge
 async def resume_claims(
     analysis_id: UUID,
     req: ClaimResumeRequest,
+    workspace_id: UUID = Depends(get_active_workspace_id),
     db: AsyncSession = Depends(get_db),
 ):
+    row = (
+        await db.execute(
+            select(ClaimAnalysis.id).where(
+                ClaimAnalysis.id == analysis_id,
+                ClaimAnalysis.workspace_id == workspace_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if not row:
+        raise HTTPException(status_code=404, detail="Claim analysis not found")
     try:
         return await resume_claim_analysis(db, analysis_id=analysis_id, req=req)
     except ValueError as exc:
@@ -287,49 +512,126 @@ async def resume_claims(
 
 
 @router.get("/claims", response_model=list[ClaimAnalysisResponse])
-async def list_claim_analyses(db: AsyncSession = Depends(get_db)):
-    rows = (await db.execute(select(ClaimAnalysis).order_by(ClaimAnalysis.created_at.desc()))).scalars().all()
+async def list_claim_analyses(
+    workspace_id: UUID = Depends(get_active_workspace_id),
+    db: AsyncSession = Depends(get_db),
+):
+    rows = (
+        await db.execute(
+            select(ClaimAnalysis)
+            .where(ClaimAnalysis.workspace_id == workspace_id)
+            .order_by(ClaimAnalysis.created_at.desc())
+        )
+    ).scalars().all()
     return list(rows)
 
 
 @router.get("/claims/{analysis_id}", response_model=ClaimAnalysisResponse)
-async def get_claim_analysis(analysis_id: UUID, db: AsyncSession = Depends(get_db)):
-    row = (await db.execute(select(ClaimAnalysis).where(ClaimAnalysis.id == analysis_id))).scalar_one_or_none()
+async def get_claim_analysis(
+    analysis_id: UUID,
+    workspace_id: UUID = Depends(get_active_workspace_id),
+    db: AsyncSession = Depends(get_db),
+):
+    row = (
+        await db.execute(
+            select(ClaimAnalysis).where(
+                ClaimAnalysis.id == analysis_id,
+                ClaimAnalysis.workspace_id == workspace_id,
+            )
+        )
+    ).scalar_one_or_none()
     if not row:
         raise HTTPException(status_code=404, detail="Claim analysis not found")
     return row
 
 
 @router.post("/calculate", response_model=CalculateResponse)
-async def calculate_ratios(req: CalculateRequest, db: AsyncSession = Depends(get_db)):
+async def calculate_ratios(
+    req: CalculateRequest,
+    workspace_id: UUID = Depends(get_active_workspace_id),
+    db: AsyncSession = Depends(get_db),
+):
+    if req.document_id is not None:
+        doc = (
+            await db.execute(
+                select(Document.id).where(Document.id == req.document_id, Document.workspace_id == workspace_id)
+            )
+        ).scalar_one_or_none()
+        if not doc:
+            raise HTTPException(status_code=404, detail="Document not found in this workspace")
     return await calculate_ratios_from_db(db, req)
 
 
 @router.post("/notes", response_model=AnalystNoteResponse)
-async def generate_note(req: NoteCreateRequest, db: AsyncSession = Depends(get_db)):
+async def generate_note(
+    req: NoteCreateRequest,
+    workspace_id: UUID = Depends(get_active_workspace_id),
+    db: AsyncSession = Depends(get_db),
+):
+    analysis = (
+        await db.execute(
+            select(ClaimAnalysis.id).where(
+                ClaimAnalysis.id == req.claim_analysis_id,
+                ClaimAnalysis.workspace_id == workspace_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if not analysis:
+        raise HTTPException(status_code=404, detail="Claim analysis not found in this workspace")
     try:
-        return await create_analyst_note(db, claim_analysis_id=req.claim_analysis_id, title=req.title)
+        return await create_analyst_note(
+            db,
+            claim_analysis_id=req.claim_analysis_id,
+            title=req.title,
+            workspace_id=workspace_id,
+        )
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 @router.get("/notes", response_model=list[AnalystNoteResponse])
-async def list_notes(db: AsyncSession = Depends(get_db)):
-    rows = (await db.execute(select(AnalystNote).order_by(AnalystNote.created_at.desc()))).scalars().all()
+async def list_notes(
+    workspace_id: UUID = Depends(get_active_workspace_id),
+    db: AsyncSession = Depends(get_db),
+):
+    rows = (
+        await db.execute(
+            select(AnalystNote)
+            .where(AnalystNote.workspace_id == workspace_id)
+            .order_by(AnalystNote.created_at.desc())
+        )
+    ).scalars().all()
     return list(rows)
 
 
 @router.get("/notes/{note_id}", response_model=AnalystNoteResponse)
-async def get_note(note_id: UUID, db: AsyncSession = Depends(get_db)):
-    note = (await db.execute(select(AnalystNote).where(AnalystNote.id == note_id))).scalar_one_or_none()
+async def get_note(
+    note_id: UUID,
+    workspace_id: UUID = Depends(get_active_workspace_id),
+    db: AsyncSession = Depends(get_db),
+):
+    note = (
+        await db.execute(
+            select(AnalystNote).where(AnalystNote.id == note_id, AnalystNote.workspace_id == workspace_id)
+        )
+    ).scalar_one_or_none()
     if not note:
         raise HTTPException(status_code=404, detail="Note not found")
     return note
 
 
 @router.put("/notes/{note_id}", response_model=AnalystNoteResponse)
-async def update_note(note_id: UUID, req: NoteUpdateRequest, db: AsyncSession = Depends(get_db)):
-    note = (await db.execute(select(AnalystNote).where(AnalystNote.id == note_id))).scalar_one_or_none()
+async def update_note(
+    note_id: UUID,
+    req: NoteUpdateRequest,
+    workspace_id: UUID = Depends(get_active_workspace_id),
+    db: AsyncSession = Depends(get_db),
+):
+    note = (
+        await db.execute(
+            select(AnalystNote).where(AnalystNote.id == note_id, AnalystNote.workspace_id == workspace_id)
+        )
+    ).scalar_one_or_none()
     if not note:
         raise HTTPException(status_code=404, detail="Note not found")
     if req.title is not None:
@@ -341,8 +643,16 @@ async def update_note(note_id: UUID, req: NoteUpdateRequest, db: AsyncSession = 
 
 
 @router.delete("/notes/{note_id}")
-async def delete_note(note_id: UUID, db: AsyncSession = Depends(get_db)):
-    note = (await db.execute(select(AnalystNote).where(AnalystNote.id == note_id))).scalar_one_or_none()
+async def delete_note(
+    note_id: UUID,
+    workspace_id: UUID = Depends(get_active_workspace_id),
+    db: AsyncSession = Depends(get_db),
+):
+    note = (
+        await db.execute(
+            select(AnalystNote).where(AnalystNote.id == note_id, AnalystNote.workspace_id == workspace_id)
+        )
+    ).scalar_one_or_none()
     if not note:
         raise HTTPException(status_code=404, detail="Note not found")
     await db.delete(note)

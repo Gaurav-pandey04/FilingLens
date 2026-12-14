@@ -122,7 +122,7 @@ export default function RatioCalculatorView({ documents }) {
         </p>
       </div>
 
-      <form onSubmit={handleCalculate} className={styles.formCard}>
+      <form onSubmit={handleCalculate} className={styles.formCard} data-tour="ratios-form">
         <div className={styles.topGrid}>
           <div>
             <label className={styles.fieldLabel}>Source Document</label>

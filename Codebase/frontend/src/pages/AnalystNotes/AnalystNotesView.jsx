@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Download, Save, AlertTriangle, Pencil, Check, X, Trash2 } from "lucide-react";
 import { noteService } from "../../services/filingLensService";
 import MarkdownContent from "../../components/MarkdownContent/MarkdownContent";
+import ConfirmModal from "../../components/ConfirmModal/ConfirmModal";
 import styles from "./AnalystNotesView.module.css";
 
 export default function AnalystNotesView({ initialNote }) {
@@ -82,18 +83,26 @@ export default function AnalystNotesView({ initialNote }) {
     }
   }
 
-  async function handleDeleteNote(note) {
+  const [noteToDelete, setNoteToDelete] = useState(null);
+  const [deletingNote, setDeletingNote] = useState(false);
+
+  async function confirmDeleteNote() {
+    if (!noteToDelete) return;
+    setDeletingNote(true);
     try {
-      await noteService.deleteNote(note.id);
-      const remaining = notes.filter((n) => n.id !== note.id);
+      await noteService.deleteNote(noteToDelete.id);
+      const remaining = notes.filter((n) => n.id !== noteToDelete.id);
       setNotes(remaining);
-      if (activeNote?.id === note.id) {
+      if (activeNote?.id === noteToDelete.id) {
         const nextNote = remaining[0] || null;
         setActiveNote(nextNote);
         setMarkdown(nextNote ? nextNote.content_markdown : "");
       }
+      setNoteToDelete(null);
     } catch {
       // keep state unchanged if delete fails
+    } finally {
+      setDeletingNote(false);
     }
   }
 
@@ -170,7 +179,7 @@ export default function AnalystNotesView({ initialNote }) {
         </div>
       )}
 
-      <div className={styles.workspaceGrid}>
+      <div className={styles.workspaceGrid} data-tour="notes-workspace">
         <div className={styles.listCard}>
           <div className={styles.listHeading}>Saved Notes</div>
           {notes.length === 0 ? (
@@ -261,7 +270,7 @@ export default function AnalystNotesView({ initialNote }) {
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        handleDeleteNote(n);
+                        setNoteToDelete(n);
                       }}
                       className={`${styles.noteEditBtn} ${styles.noteDeleteBtn}`}
                       title="Delete note"
@@ -309,6 +318,17 @@ export default function AnalystNotesView({ initialNote }) {
           )}
         </div>
       </div>
+
+      <ConfirmModal
+        open={Boolean(noteToDelete)}
+        title="Delete Analyst Note"
+        message="Are you sure you want to permanently delete this analyst note?"
+        targetName={noteToDelete?.title || ""}
+        confirmLabel="Delete Note"
+        busy={deletingNote}
+        onCancel={() => setNoteToDelete(null)}
+        onConfirm={confirmDeleteNote}
+      />
     </div>
   );
 }

@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { chatService } from "../../services/filingLensService";
 import SourceInspector from "../../components/SourceInspector/SourceInspector";
+import ConfirmModal from "../../components/ConfirmModal/ConfirmModal";
 import styles from "./ChatbotView.module.css";
 
 const THINKING_STEPS = [
@@ -169,12 +170,16 @@ export default function ChatbotView({ documents }) {
     }
   }
 
-  async function handleDeleteChat(e, chatId) {
-    e.stopPropagation();
+  const [chatToDelete, setChatToDelete] = useState(null);
+  const [deletingChat, setDeletingChat] = useState(false);
+
+  async function confirmDeleteChat() {
+    if (!chatToDelete) return;
+    setDeletingChat(true);
     try {
-      await chatService.deleteChatSession(chatId);
+      await chatService.deleteChatSession(chatToDelete.id);
       const list = await loadSessions();
-      if (activeChat?.id === chatId) {
+      if (activeChat?.id === chatToDelete.id) {
         setActiveChat(null);
         setMessages([]);
         if (list.length > 0) {
@@ -183,8 +188,11 @@ export default function ChatbotView({ documents }) {
           setCreatingNew(true);
         }
       }
+      setChatToDelete(null);
     } catch (err) {
       setError(err.message);
+    } finally {
+      setDeletingChat(false);
     }
   }
 
@@ -247,6 +255,7 @@ export default function ChatbotView({ documents }) {
       )}
 
       <aside
+        data-tour="chat-sessions"
         className={`${styles.sessionsPane} ${
           sessionsCollapsed ? styles.sessionsPaneCollapsed : ""
         }`}
@@ -354,7 +363,10 @@ export default function ChatbotView({ documents }) {
                           type="button"
                           aria-label={`Delete chat ${s.title}`}
                           title="Delete chat"
-                          onClick={(e) => handleDeleteChat(e, s.id)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setChatToDelete(s);
+                          }}
                           className={styles.sessionDeleteBtn}
                         >
                           <Trash2 className={styles.icon2xs} />
@@ -634,6 +646,17 @@ export default function ChatbotView({ documents }) {
           onClose={() => setActiveCitation(null)}
         />
       )}
+
+      <ConfirmModal
+        open={Boolean(chatToDelete)}
+        title="Delete Chat Session"
+        message="Deleting this chat session permanently removes its conversation history and summary."
+        targetName={chatToDelete?.title || ""}
+        confirmLabel="Delete Chat"
+        busy={deletingChat}
+        onCancel={() => setChatToDelete(null)}
+        onConfirm={confirmDeleteChat}
+      />
     </div>
   );
 }

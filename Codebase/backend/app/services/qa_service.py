@@ -165,6 +165,7 @@ async def answer_question(
     chat_id: UUID | None = None,
     company: str | None = None,
     fiscal_year: str | None = None,
+    workspace_id: UUID | None = None,
 ) -> AskResponse:
     start_ms = time.perf_counter()
 
@@ -173,13 +174,16 @@ async def answer_question(
     memory_block = ""
 
     if chat_id is not None:
-        session = (
-            await db.execute(select(ChatSession).where(ChatSession.id == chat_id))
-        ).scalar_one_or_none()
+        chat_stmt = select(ChatSession).where(ChatSession.id == chat_id)
+        if workspace_id is not None:
+            chat_stmt = chat_stmt.where(ChatSession.workspace_id == workspace_id)
+        session = (await db.execute(chat_stmt)).scalar_one_or_none()
         if session is None:
             raise ValueError("Chat session not found")
         if session.document_ids:
             effective_doc_ids = [UUID(d) for d in session.document_ids]
+        if workspace_id is None:
+            workspace_id = session.workspace_id
 
     # 1 & 2. Run Intent Classifier and Query Rewriter in parallel (fast small models)
     det_intent, _ = deterministic_intent_check(query)
@@ -209,6 +213,7 @@ async def answer_question(
             resp=resp,
             latency_ms=int((time.perf_counter() - start_ms) * 1000),
             retrieved_chunks=[],
+            workspace_id=workspace_id,
         )
         return resp
 
@@ -238,6 +243,7 @@ async def answer_question(
             resp=resp,
             latency_ms=int((time.perf_counter() - start_ms) * 1000),
             retrieved_chunks=[],
+            workspace_id=workspace_id,
         )
         return resp
 
@@ -247,6 +253,7 @@ async def answer_question(
         query=rewritten.semantic_query,
         keywords=rewritten.keywords,
         document_ids=effective_doc_ids or None,
+        workspace_id=workspace_id,
         company=company,
         fiscal_year=fiscal_year,
     )
@@ -269,6 +276,7 @@ async def answer_question(
             resp=resp,
             latency_ms=int((time.perf_counter() - start_ms) * 1000),
             retrieved_chunks=[],
+            workspace_id=workspace_id,
         )
         return resp
 
@@ -351,6 +359,7 @@ async def answer_question(
             tokens_out=tokens_out,
             latency_ms=int((time.perf_counter() - start_ms) * 1000),
             retrieved_chunks=retrieved_ids,
+            workspace_id=workspace_id,
         )
         return resp
 
@@ -416,6 +425,7 @@ async def answer_question(
         tokens_out=tokens_out,
         latency_ms=int((time.perf_counter() - start_ms) * 1000),
         retrieved_chunks=retrieved_ids,
+        workspace_id=workspace_id,
     )
     return resp
 
@@ -430,8 +440,10 @@ async def _log_answer(
     tokens_out: int = 0,
     latency_ms: int = 0,
     retrieved_chunks: list[str] | None = None,
+    workspace_id: UUID | None = None,
 ) -> None:
     record = Answer(
+        workspace_id=workspace_id,
         query=query,
         document_ids=[str(d) for d in document_ids],
         status=resp.status,

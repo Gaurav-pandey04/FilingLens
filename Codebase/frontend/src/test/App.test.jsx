@@ -4,11 +4,17 @@ import App from "../App.jsx";
 import SourceInspector from "../components/SourceInspector/SourceInspector.jsx";
 import FactsInspector from "../components/FactsInspector/FactsInspector.jsx";
 import DisclaimerModal from "../components/DisclaimerModal/DisclaimerModal.jsx";
-import { documentService } from "../services/filingLensService.js";
+import ConfirmModal from "../components/ConfirmModal/ConfirmModal.jsx";
+import OnboardingGuide from "../components/OnboardingGuide/OnboardingGuide.jsx";
+import { documentService, workspaceService } from "../services/filingLensService.js";
 
 describe("FilingLens Frontend", () => {
   beforeEach(() => {
     localStorage.setItem("filinglens_disclaimer_accepted_v1", "true");
+    localStorage.setItem("filinglens_guide_completed_v1", "true");
+    vi.spyOn(workspaceService, "listWorkspaces").mockResolvedValue([
+      { id: "ws-1", name: "Default Workspace", is_default: true },
+    ]);
     vi.spyOn(documentService, "listDocuments").mockResolvedValue([]);
   });
 
@@ -99,5 +105,49 @@ describe("FilingLens Frontend", () => {
     });
     expect(screen.getByText("1")).toBeInTheDocument();
     expect(screen.getByText("Operating Profit (EBIT)")).toBeInTheDocument();
+  });
+
+  it("renders ConfirmModal and requires explicit confirmation before deleting", () => {
+    const onConfirm = vi.fn();
+    const onCancel = vi.fn();
+    render(
+      <ConfirmModal
+        open={true}
+        title="Delete Workspace"
+        message="This will delete the workspace."
+        targetName="Q4 Analysis"
+        confirmLabel="Delete Workspace"
+        onConfirm={onConfirm}
+        onCancel={onCancel}
+      />
+    );
+    expect(screen.getByText("Q4 Analysis")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(onConfirm).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete Workspace" }));
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders OnboardingGuide with step navigation and skip option", () => {
+    const onNavigateTab = vi.fn();
+    const onComplete = vi.fn();
+    render(
+      <OnboardingGuide
+        open={true}
+        onNavigateTab={onNavigateTab}
+        onComplete={onComplete}
+      />
+    );
+    expect(screen.getByText("Step 1 · Platform Navigation")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Next/i }));
+    expect(screen.getByText("Step 2 · Isolated Workspaces")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Next/i }));
+    expect(screen.getByText("Step 3 · Upload Financial Filings")).toBeInTheDocument();
+    expect(onNavigateTab).toHaveBeenCalledWith("documents");
+
+    fireEvent.click(screen.getByRole("button", { name: /Skip Tour/i }));
+    expect(onComplete).toHaveBeenCalledTimes(1);
   });
 });

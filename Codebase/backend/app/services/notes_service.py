@@ -77,6 +77,7 @@ async def create_analyst_note(
     *,
     claim_analysis_id: UUID,
     title: str | None = None,
+    workspace_id: UUID | None = None,
 ) -> AnalystNote:
     analysis = (
         await db.execute(select(ClaimAnalysis).where(ClaimAnalysis.id == claim_analysis_id))
@@ -120,6 +121,7 @@ async def create_analyst_note(
     )
 
     note = AnalystNote(
+        workspace_id=workspace_id or analysis.workspace_id,
         claim_analysis_id=analysis.id,
         title=note_title,
         content_markdown=md,
